@@ -32,6 +32,15 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,
+  `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant` always, then
+  `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`, `score`, `q_value` when the
+  engine provides them; any other vendor column comes with the new `extra_columns` argument of
+  every `read_*` (Sage's `semi_enzymatic` is one). `read_maxquant` now writes `score` and flags a
+  contaminant from the accession markers too, as the other readers do.
+- **The raw search table is no longer kept in `.varm["search_result"]`,** and `drop_search_result`
+  is gone from `read_sage`, `read_diann`, `read_maxquant` and `read_delpi`. Objects and files are
+  smaller; the vendor columns you need come through `extra_columns`.
 - **`mm.pp.add_filter` and `mm.pp.apply_filter` are deprecated.** Both emit a
   `DeprecationWarning` and otherwise behave as before; use `mm.pp.filter`.
 - **`mm.utils.reindex_obs` is deprecated.** It emits a `DeprecationWarning`; use `set_index` of

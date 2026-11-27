@@ -199,11 +199,11 @@ def test_local_curation_declines_what_the_document_does_not_fit():
 
 def test_read_search_result_equals_read_sage_on_the_sample():
     reference = mm.read_sage(str(SAGE_RESULTS), label="label_free")["psm"]
-    curated = mm.read_search_result(str(SAGE_RESULTS), software="sage", extra_columns=["semi_enzymatic"])["psm"]
+    curated = mm.read_search_result(str(SAGE_RESULTS), software="sage")["psm"]
 
     assert list(curated.var_names) == list(reference.var_names)
     assert list(curated.obs_names) == list(reference.obs_names)
-    assert set(curated.var.columns) == set(reference.var.columns)
+    assert list(curated.var.columns) == list(reference.var.columns)
     for column in reference.var.columns:
         _assert_same_values(reference.var[column], curated.var[column], column)
     assert curated.X.shape == reference.X.shape
@@ -241,10 +241,7 @@ def test_the_two_sage_tables_do_not_accept_each_other():
 def test_read_search_result_equals_read_sage_tmt_on_the_sample():
     reference = mm.read_sage(str(SAGE_TMT_RESULTS), label="tmt", quantification_file=str(SAGE_TMT_QUANTITY))["psm"]
     curated_mdata = mm.read_search_result(
-        str(SAGE_TMT_RESULTS),
-        software="sage",
-        quantification_file=str(SAGE_TMT_QUANTITY),
-        extra_columns=["semi_enzymatic"],
+        str(SAGE_TMT_RESULTS), software="sage", quantification_file=str(SAGE_TMT_QUANTITY)
     )
     curated = curated_mdata["psm"]
 
@@ -252,7 +249,7 @@ def test_read_search_result_equals_read_sage_tmt_on_the_sample():
     assert list(curated.obs_names) == ["TMT126", "TMT127", "TMT128", "TMT129", "TMT130", "TMT131"]
     assert list(curated.obs_names) == list(reference.obs_names)
     assert list(curated.var_names) == list(reference.var_names)
-    assert set(curated.var.columns) == set(reference.var.columns)
+    assert list(curated.var.columns) == list(reference.var.columns)
     for column in reference.var.columns:
         _assert_same_values(reference.var[column], curated.var[column], column)
     assert np.allclose(np.asarray(curated.X, dtype=float), np.asarray(reference.X, dtype=float), equal_nan=True)
@@ -328,7 +325,7 @@ def test_read_search_result_equals_read_maxquant_lfq(tmp_path):
     # Rows keep the file order on both sides; the index conventions differ (run.scan vs run.peptide+charge).
     reference_var = reference_psm.var.reset_index(drop=True)
     curated_var = curated_psm.var.reset_index(drop=True)
-    assert set(reference_var.columns) - set(curated_var.columns) == set()
+    assert list(reference_var.columns) == list(curated_var.columns)
     for column in reference_var.columns:
         _assert_same_values(reference_var[column], curated_var[column], column)
     assert curated_var["proteins"].tolist()[2] == "decoy_P10003"  # the decoy row took Leading proteins (coalesce)
@@ -370,7 +367,7 @@ def test_read_search_result_equals_read_fragpipe_tmt(tmp_path):
 
     assert list(curated.obs_names) == list(reference.obs_names) == ["TMT126", "TMT127N", "TMT128C"]
     assert list(curated.var_names) == list(reference.var_names)  # run.scan on both sides, from the spectrum id
-    assert set(reference.var.columns) <= set(curated.var.columns)
+    assert list(reference.var.columns) == list(curated.var.columns)
     for column in reference.var.columns:
         _assert_same_values(reference.var[column], curated.var[column], column)
     assert curated.var["peptide"].tolist()[1] == "PEPTIDEKB"  # empty Modified Peptide -> Peptide
@@ -450,7 +447,7 @@ def test_read_search_result_equals_read_delpi(tmp_path):
 
     assert list(curated.var_names) == list(reference.var_names)  # run.pmsm_index, the rule's own key
     assert list(curated.obs_names) == list(reference.obs_names)
-    assert set(reference.var.columns) <= set(curated.var.columns)
+    assert list(reference.var.columns) == list(curated.var.columns)
     for column in reference.var.columns:
         _assert_same_values(reference.var[column], curated.var[column], column)
     # The curated read stores the observed cells sparsely; read_delpi writes NaN for the absent ones.
@@ -458,3 +455,25 @@ def test_read_search_result_equals_read_delpi(tmp_path):
     assert np.array_equal(_dense(curated.X) != 0, np.isfinite(_dense(reference.X)))
     for key in ("level", "search_engine", "quantification", "label", "acquisition"):
         assert curated.uns[key] == reference.uns[key], key
+
+
+# --- the engine readers share the vocabulary, its order and extra_columns ------------------------------
+
+
+def test_engine_readers_write_the_shared_vocabulary_in_its_order():
+    from msmu._read_write._base_reader import VAR_COLUMNS_IN_ORDER
+
+    psm = mm.read_sage(str(SAGE_RESULTS), label="label_free")["psm"]
+    expected = [name for name in VAR_COLUMNS_IN_ORDER if name in psm.var.columns]
+    assert list(psm.var.columns) == expected
+    assert "semi_enzymatic" not in psm.var.columns  # Sage's own column is an extra now
+
+
+def test_engine_readers_carry_extra_columns_like_read_search_result():
+    old = mm.read_sage(str(SAGE_RESULTS), label="label_free", extra_columns=["semi_enzymatic", "rank"])["psm"]
+    new = mm.read_search_result(str(SAGE_RESULTS), software="sage", extra_columns=["semi_enzymatic", "rank"])["psm"]
+
+    assert list(old.var.columns)[-2:] == ["semi_enzymatic", "rank"]
+    assert list(old.var.columns) == list(new.var.columns)
+    assert old.var["semi_enzymatic"].tolist() == new.var["semi_enzymatic"].tolist()
+    assert "search_result" not in old.varm

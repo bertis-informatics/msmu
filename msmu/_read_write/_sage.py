@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -22,12 +23,12 @@ class SageReader(SearchResultReader):
     def __init__(
         self,
         identification_file: str | Path,
-        drop_search_result: bool = False,
         identification_df: pd.DataFrame | None = None,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
-        super().__init__(_drop_search_result=drop_search_result)
+        super().__init__(extra_columns=extra_columns)
         self.search_settings: SearchResultSettings = SearchResultSettings(
             search_engine="sage",
             quantification="sage",
@@ -52,7 +53,6 @@ class SageReader(SearchResultReader):
                 "calcmass",
                 "rt",
                 "missed_cleavages",
-                "semi_enzymatic",
                 "contaminant",
                 "PEP",
                 "score",
@@ -106,7 +106,6 @@ class SageReader(SearchResultReader):
             pl.col("calcmass"),
             pl.col("rt"),
             pl.col("missed_cleavages"),
-            pl.col("semi_enzymatic"),
             (pl.col("label") == -1).fill_null(False).cast(pl.Int64).alias("decoy"),  # null label -> target (0)
             (pl.lit(10.0) ** pl.col("posterior_error")).alias("PEP"),  # convert log10 PEP to PEP
             pl.col("hyperscore"),
@@ -126,17 +125,17 @@ class TmtSageReader(SageReader):
     def __init__(
         self,
         identification_file: str | Path,
-        drop_search_result: bool = False,
         identification_df: pd.DataFrame | None = None,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
             quantification_file=quantification_file,
             quantification_df=quantification_df,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.label = "tmt"
         self.search_settings.quantification_level = "psm"
@@ -185,17 +184,17 @@ class LfqSageReader(SageReader):
     def __init__(
         self,
         identification_file: str | Path,
-        drop_search_result: bool = False,
         identification_df: pd.DataFrame | None = None,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
             quantification_file=quantification_file,
             quantification_df=quantification_df,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.label = "label_free"
 

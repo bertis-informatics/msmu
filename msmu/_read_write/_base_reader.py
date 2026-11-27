@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 from typing import Literal
@@ -33,6 +34,28 @@ logger = get_logger(__name__)
 # the AnnData boundary. Every reader (Sage, DIA-NN, MaxQuant, FragPipe, DELPI) implements the polars
 # transforms. The converter coerces a DataFrame passed directly (the ``read_*`` DataFrame-input API)
 # to polars at the read boundary (see ``_read_file``), so the transforms always receive polars.
+
+# The ``.var`` columns every reader writes, in this order, whatever the engine: the identification
+# columns first, then the optional ones an engine provides. A column outside this vocabulary (an
+# engine's own, carried with ``extra_columns``) follows them.
+VAR_COLUMNS_IN_ORDER: tuple[str, ...] = (
+    "proteins",
+    "peptide",
+    "stripped_peptide",
+    "filename",
+    "scan_num",
+    "charge",
+    "peptide_length",
+    "missed_cleavages",
+    "expmass",
+    "calcmass",
+    "rt",
+    "decoy",
+    "contaminant",
+    "PEP",
+    "score",
+    "q_value",
+)
 
 
 @dataclass
@@ -70,13 +93,10 @@ class MuDataInput:
     Dataclass to store inputs for creating a MuData object.
 
     Attributes:
-        raw_identification_df: Raw identification DataFrame (varm['search_result']).
-        norm_identification_df: Normalized identification DataFrame.
-        norm_quant_df: Normalized quantification DataFrame.
-        search_result: Original search result DataFrame.
+        norm_identification_df: Normalized identification DataFrame (``.var``).
+        norm_quant_df: Normalized quantification DataFrame (``.X``).
     """
 
-    raw_identification_df: pd.DataFrame
     norm_identification_df: pd.DataFrame
     norm_quant_df: pd.DataFrame | None
 
@@ -191,9 +211,12 @@ class SearchResultReader:
             Reads and processes the search results into a MuData object.
     """
 
-    def __init__(self, _drop_search_result: bool = False) -> None:
+    def __init__(self, extra_columns: Sequence[str] | None = ()) -> None:
         self.search_settings: SearchResultSettings
-        self._drop_search_result = _drop_search_result
+        # Vendor columns to carry into .var under their own names, beyond the ones the reader
+        # writes; validated against the table's header when it is read (raw name -> .var name).
+        self._extra_columns: tuple[str, ...] = tuple(dict.fromkeys(extra_columns or ()))
+        self._extra_column_names: dict[str, str] = {}
 
         self._calc_exp_mz: Callable = _calc_exp_mz
         self._count_missed_cleavages: Callable = _count_missed_cleavages
@@ -210,7 +233,6 @@ class SearchResultReader:
             "peptide_length",
         ]
 
-        self._cols_to_stringify: list[str] = []  # placeholder, will be defined in inherited class
 
     @staticmethod
     def _make_unique_index(input_df: pd.DataFrame) -> pd.DataFrame:
@@ -222,62 +244,33 @@ class SearchResultReader:
         input_df["tmp_index"] = input_df["filename"] + "." + input_df["scan_num"].astype(str)
         return input_df.set_index("tmp_index", drop=True).rename_axis(index=None)
 
-    def _stringify_cols(self, df: pd.DataFrame) -> pd.DataFrame:
-        """
-        Convert mixed type of pd.Series to sting to store as h5mu.
-        """
-        if len(self._cols_to_stringify) == 0:
-            return df
+    def _extra_column_names_for(self, header: frozenset[str]) -> dict[str, str]:
+        """Raw column -> the ``.var`` name an extra column is carried under; refuses a column the
+        table does not have and a name the reader already writes."""
+        reserved_names = set(self.used_feature_cols)
+        carried: dict[str, str] = {}
+        for raw_column in self._extra_columns:
+            if raw_column not in header:
+                raise ValueError(f"extra column {raw_column!r} is not in the table header")
+            if raw_column in reserved_names:
+                raise ValueError(
+                    f"extra column {raw_column!r} is a name the reader already writes to .var; it is there already"
+                )
+            # h5py uses "/" as its group separator, so such a name could not be written.
+            carried[raw_column] = raw_column.replace("/", "_")
+        return carried
 
-        df = df.copy()
-        for col in self._cols_to_stringify:
-            if col in df.columns:
-                df[col] = df[col].astype(str)
-
-        return df
-
-    @staticmethod
-    def _make_h5_safe_varm_columns(search_result_df: pd.DataFrame) -> pd.DataFrame:
-        """Rewrite ``varm['search_result']`` column names that h5py cannot use as dataset keys.
-
-        h5py uses ``/`` as its group-path separator, so a column whose NAME contains ``/`` cannot
-        be written as an h5 dataset -- ``mdata.write_h5mu(...)`` raises "Forward slashes are not
-        allowed in keys". The raw search result kept in varm preserves the search engine's original
-        column names, several of which contain ``/`` (MaxQuant ``MS/MS Scan Number``, FragPipe
-        ``Observed M/Z``, ...), so without this every such read is unserialisable.
-
-        Replaces ``/`` with ``_`` in the offending names only. Column *values* and every ``/``-free
-        name are left untouched; a rewrite that would collide with an existing name gets a numeric
-        suffix so the frame keeps unique columns (anndata rejects duplicates).
-        """
-        column_names = [str(name) for name in search_result_df.columns]
-        if not any("/" in name for name in column_names):
-            return search_result_df
-
-        # "/"-free names are already h5-safe and are kept verbatim; only "/"-bearing names are
-        # rewritten, and a rewrite disambiguates against every name already taken.
-        used_names: set[str] = {name for name in column_names if "/" not in name}
-        renamed_columns: list[str] = []
-        for name in column_names:
-            if "/" not in name:
-                renamed_columns.append(name)
-                continue
-            safe_name = name.replace("/", "_")
-            if safe_name in used_names:
-                suffix = 1
-                while f"{safe_name}_{suffix}" in used_names:
-                    suffix += 1
-                safe_name = f"{safe_name}_{suffix}"
-            used_names.add(safe_name)
-            renamed_columns.append(safe_name)
-
-        # We own this frame (a per-read temporary), so rename in place -- assigning .columns swaps
-        # only the column index, not the (potentially multi-GB) data blocks.
-        search_result_df.columns = renamed_columns
-        return search_result_df
-
-    def _read_config_file(self):
-        raise NotImplementedError("_read_config_file method needs to be implemented in inherited class.")
+    def _carry_extra_columns(self, identification_df, norm_identification_df: pd.DataFrame) -> pd.DataFrame:
+        """Append the extra columns to the feature frame from the raw table, row for row: every
+        reader builds its feature frame in the raw table's row order."""
+        if not self._extra_columns:
+            return norm_identification_df
+        if not self._extra_column_names:
+            self._extra_column_names = self._extra_column_names_for(frozenset(identification_df.columns))
+            self.used_feature_cols.extend(self._extra_column_names.values())
+        for raw_column, var_name in self._extra_column_names.items():
+            norm_identification_df[var_name] = identification_df[raw_column].to_numpy()
+        return norm_identification_df
 
     def _import_search_results(self) -> dict:
         output_dict: dict = dict()
@@ -312,6 +305,7 @@ class SearchResultReader:
             identification_df
         )  # this will be method overriden in inherited class
         norm_identification_df = norm_identification_df.rename(columns=self._feature_rename_dict)
+        norm_identification_df = self._carry_extra_columns(identification_df, norm_identification_df)
         norm_identification_df = self._make_unique_index(norm_identification_df)
 
         return norm_identification_df
@@ -358,13 +352,13 @@ class SearchResultReader:
 
     def _make_mudata_input(self) -> MuDataInput:
         """
-        Creates a MuDataInput object containing raw (.varm)and normalized psm (.var) and quantification (.X) DataFrames.
+        Creates a MuDataInput object holding the normalized psm (.var) and quantification (.X) DataFrames.
 
         Returns:
-            MuDataInput: A MuDataInput object with raw and normalized data.
+            MuDataInput: A MuDataInput object with the normalized data.
         """
         raw_dict: dict = self._import_search_results()
-        # Avoid an eager full copy; normalization already copies internally.
+        # The raw frame is read only; nothing of it is kept beyond the columns .var takes.
         raw_identification_df: pd.DataFrame = raw_dict["identification"]
 
         norm_identification_df: pd.DataFrame = self._normalise_identification_df(raw_identification_df)
@@ -379,24 +373,16 @@ class SearchResultReader:
         if DECOY_COLUMN not in self.used_feature_cols:
             self.used_feature_cols.append(DECOY_COLUMN)
 
+        # One column order whatever the engine: the shared vocabulary first, an engine's own after.
         used_feature_cols = list(dict.fromkeys(self.used_feature_cols))
+        used_feature_cols = [name for name in VAR_COLUMNS_IN_ORDER if name in used_feature_cols] + [
+            name for name in used_feature_cols if name not in VAR_COLUMNS_IN_ORDER
+        ]
         norm_identification_df = self._mark_decoy_features(norm_identification_df.loc[:, used_feature_cols])
-
-        if self._drop_search_result:
-            # Keep only index alignment when raw search_result is not stored.
-            raw_identification_df = pd.DataFrame(index=norm_identification_df.index)
-        else:
-            # The raw frame is stored in varm, which must be pandas. It is always a polars frame
-            # here (the transforms consumed it as polars) -- convert once at this seam.
-            raw_identification_df = raw_identification_df.to_pandas()
-            raw_identification_df = raw_identification_df.copy()
-            # Raw and normalized rows are in strict positional sync.
-            raw_identification_df.index = norm_identification_df.index
 
         norm_quant_df = self._normalise_quantification_df(quantification_df) if quantification_df is not None else None
 
         mudata_input: MuDataInput = MuDataInput(
-            raw_identification_df=raw_identification_df,  # varm["search_result"]
             norm_identification_df=norm_identification_df,  # var
             norm_quant_df=norm_quant_df,  # X
         )
@@ -435,19 +421,6 @@ class SearchResultReader:
     def _build_mudata(self, mudata_input: MuDataInput) -> md.MuData:
         adata_dict = {}
 
-        # Stringify only when raw search_result is materialized in varm.
-        if not self._drop_search_result:
-            for col in mudata_input.raw_identification_df.columns:
-                if mudata_input.raw_identification_df[col].dtype == "object" and col not in self._cols_to_stringify:
-                    self._cols_to_stringify.append(col)
-            mudata_input.raw_identification_df = self._stringify_cols(mudata_input.raw_identification_df)
-            # h5py forbids "/" in dataset keys, so a raw column name containing "/" (MaxQuant
-            # "MS/MS Scan Number", FragPipe "Observed M/Z", ...) makes varm['search_result']
-            # unwritable by mdata.write_h5mu(); rewrite those names to an h5-safe form.
-            mudata_input.raw_identification_df = self._make_h5_safe_varm_columns(
-                mudata_input.raw_identification_df
-            )
-
         # both feature and quantification are available in the same level
         if self.search_settings.quantification_level == self.search_settings.identification_level:
             if isinstance(mudata_input.norm_quant_df, SparseQuantFrame):
@@ -467,8 +440,6 @@ class SearchResultReader:
                 # the dense same-level path was the lone float64 producer.
                 mod_adata = ad.AnnData(mudata_input.norm_quant_df.loc[common_index, :].T.astype(np.float32))
                 mod_adata.var = mudata_input.norm_identification_df.loc[common_index, :]
-            if not self._drop_search_result:
-                mod_adata.varm["search_result"] = mudata_input.raw_identification_df.loc[common_index, :]
 
             mod_adata = self._update_default_adata_uns(mod_adata)
 
@@ -485,8 +456,6 @@ class SearchResultReader:
             )
             mod_adata = ad.AnnData(dummy_quantification_df.T.astype(np.float32))
             mod_adata.var = mudata_input.norm_identification_df
-            if not self._drop_search_result:
-                mod_adata.varm["search_result"] = mudata_input.raw_identification_df
             mod_adata = self._update_default_adata_uns(mod_adata)
 
             adata_dict["psm"] = mod_adata
@@ -500,8 +469,6 @@ class SearchResultReader:
             )
             feat_adata = ad.AnnData(dummy_quantification_df.T.astype(np.float32))
             feat_adata.var = mudata_input.norm_identification_df
-            if not self._drop_search_result:
-                feat_adata.varm["search_result"] = mudata_input.raw_identification_df
             feat_adata = self._update_default_adata_uns(feat_adata)
 
             if self.search_settings.identification_level in ["psm", "precursor"]:

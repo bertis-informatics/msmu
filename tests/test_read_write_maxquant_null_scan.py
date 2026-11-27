@@ -43,6 +43,7 @@ def _write_maxquant_tmt_file(path, scan_numbers) -> None:
             SCAN_COLUMN: scan_numbers,
             "Retention time": [10.0 + i for i in range(n_rows)],
             "PEP": [0.001] * n_rows,
+            "Score": [100.0] * n_rows,
         }
     )
     for channel in range(1, PLEX + 1):

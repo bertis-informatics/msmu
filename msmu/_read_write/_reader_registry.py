@@ -145,7 +145,7 @@ def read_sage(
     identification_file: str | Path,
     label: Literal["tmt", "label_free"],
     quantification_file: str | Path | None = None,
-    drop_search_result: bool = False,
+    extra_columns: list[str] | None = None,
 ) -> md.MuData:
     """
     Reads Sage output and returns a `MuData` object.
@@ -155,7 +155,7 @@ def read_sage(
         label: Label for the Sage output (`'tmt'` or `'label_free'`).
         quantification_file: Path or URL to `tmt.tsv` (required for TMT) or `lfq.tsv`.
             Omit for an identification-only label-free import. A list of files is also accepted.
-        drop_search_result: If `True`, omit the raw search table from `.varm["search_result"]`.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
 
     Returns:
         A `MuData` object containing the Sage data.
@@ -199,7 +199,7 @@ def read_sage(
             identification_df=identification_df_,
             quantification_file=quantification_file_,
             quantification_df=quantification_df_,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns or (),
 
         )
     elif label == "label_free":
@@ -208,7 +208,7 @@ def read_sage(
             identification_df=identification_df_,
             quantification_file=quantification_file_,
             quantification_df=quantification_df_,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns or (),
         )
     else:
         raise ValueError("Argument label should be one of 'tmt', 'label_free'.")
@@ -221,7 +221,7 @@ def read_sage(
 @log_provenance(file_inputs=("identification_file",))
 def read_diann(
     identification_file: str | Path | list,
-    drop_search_result: bool = False,
+    extra_columns: list[str] | None = None,
     level: Literal["precursor", "protein_group"] = "precursor",
 ) -> md.MuData:
     """
@@ -234,7 +234,7 @@ def read_diann(
 
     Parameters:
         identification_file: Path or URL to `report.tsv`/`report.parquet`, or a list of files.
-        drop_search_result: If `True`, omit the raw search table from `.varm["search_result"]`.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
         level: Level of the output to read (`'precursor'` or `'protein_group'`).
             Note: `'protein_group'` is not yet implemented.
 
@@ -257,7 +257,7 @@ def read_diann(
     mdata = DiannReader(
         identification_file=identification_file_,
         identification_df=identification_df_,
-        drop_search_result=drop_search_result,
+        extra_columns=extra_columns or (),
     ).read()
     return mdata
 
@@ -267,7 +267,7 @@ def read_maxquant(
     identification_file: str | Path | list,
     label: Literal["tmt", "label_free"],
     acquisition: Literal["dda", "dia"],
-    drop_search_result: bool = False,
+    extra_columns: list[str] | None = None,
     _quantification: bool = True,
 ) -> md.MuData:
     """
@@ -277,7 +277,7 @@ def read_maxquant(
         identification_file: Path or URL to `evidence.txt`, or a list of files.
         label: Label type (`'tmt'` or `'label_free'`).
         acquisition: Acquisition method (`'dda'` or `'dia'`). Note: `'dia'` is not yet implemented.
-        drop_search_result: Whether to drop the raw search result after reading. Default is `False`.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
         _quantification: Whether to include quantification data. Default is `True`.
 
     Returns:
@@ -298,14 +298,14 @@ def read_maxquant(
         reader = MaxTmtReader(
             identification_file=identification_file_,
             identification_df=identification_df_,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns or (),
         )
     elif label == "label_free" and acquisition == "dda":
         reader = MaxLfqReader(
             identification_file=identification_file_,
             identification_df=identification_df_,
             _quantification=_quantification,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns or (),
         )
     elif label == "label_free" and acquisition == "dia":
         raise NotImplementedError("MaxQuant DIA reader is not yet implemented.")
@@ -325,6 +325,7 @@ def read_fragpipe(
     label: Literal["tmt", "label_free"],
     acquisition: Literal["dda", "dia"],
     quantification_file: str | Path | list | None = None,
+    extra_columns: list[str] | None = None,
 ) -> md.MuData:
     """
     Reads FragPipe output and returns a `MuData` object.
@@ -334,6 +335,7 @@ def read_fragpipe(
         label: Label type (`'tmt'` or `'label_free'`).
         acquisition: Acquisition method (`'dda'` or `'dia'`). Note: `'dia'` is not yet implemented.
         quantification_file: Path to `combined_modified_peptide.tsv` file(s) for LFQ intensities.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
             Omit for an identification-only LFQ import. TMT intensities are read from the PSM file.
 
     Returns:
@@ -363,6 +365,7 @@ def read_fragpipe(
         reader = TmtFragPipeReader(
             identification_file=identification_file_,
             identification_df=identification_df_,
+            extra_columns=extra_columns or (),
         )
     elif label == "label_free" and acquisition == "dda":
         if quantification_file is not None:
@@ -374,6 +377,7 @@ def read_fragpipe(
         reader = LfqFragPipeReader(
             identification_file=identification_file_,
             identification_df=identification_df_,
+            extra_columns=extra_columns or (),
             quantification_file=quantification_file_,
             quantification_df=quantification_df_,
         )
@@ -387,13 +391,13 @@ def read_fragpipe(
 
 
 @log_provenance(file_inputs=("identification_file",))
-def read_delpi(identification_file: str | Path, drop_search_result: bool = False) -> md.MuData:
+def read_delpi(identification_file: str | Path, extra_columns: list[str] | None = None) -> md.MuData:
     """
     Reads a DELPI output file and returns a `MuData` object.
 
     Parameters:
         identification_file: Path to the DELPI output file.
-        drop_search_result: If `True`, the raw search result is not stored in `.varm`.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
 
     Returns:
         A `MuData` object.
@@ -411,7 +415,7 @@ def read_delpi(identification_file: str | Path, drop_search_result: bool = False
     reader = DelpiReader(
         identification_file=identification_file_,
         identification_df=identification_df_,
-        drop_search_result=drop_search_result,
+        extra_columns=extra_columns or (),
     )
 
     mdata: md.MuData = reader.read()

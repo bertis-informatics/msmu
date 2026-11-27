@@ -138,7 +138,7 @@ def test_fragpipe_tmt_reader_init_requires_identification_df():
 
 
 def test_fragpipe_lfq_quantification_columns():
-    reader = LfqFragPipeReader("id.tsv", "quant.tsv", drop_search_result=False)
+    reader = LfqFragPipeReader("id.tsv", "quant.tsv")
     df = pd.DataFrame(
         {
             "Modified Sequence": ["AA", "BB"],
@@ -153,7 +153,7 @@ def test_fragpipe_lfq_quantification_columns():
 
 
 def test_fragpipe_tmt_extract_quant_from_raw_keeps_only_channels():
-    reader = TmtFragPipeReader("id.tsv", pd.DataFrame(), drop_search_result=False)
+    reader = TmtFragPipeReader("id.tsv", pd.DataFrame())
     raw = pd.DataFrame(
         {
             "Spectrum": ["fileA.00010.00010.2", "fileA.00011.00011.2"],
@@ -172,7 +172,7 @@ def test_fragpipe_tmt_extract_quant_from_raw_keeps_only_channels():
 
 
 def test_fragpipe_tmt_rename_dict_for_obs():
-    reader = TmtFragPipeReader("id.tsv", pd.DataFrame(), drop_search_result=False)
+    reader = TmtFragPipeReader("id.tsv", pd.DataFrame())
     quant_df = pd.DataFrame(columns=["126", "127N"])
     rename = reader._make_rename_dict_for_obs(quant_df)
     assert rename["126"] == "TMT126"
@@ -196,6 +196,7 @@ def test_maxquant_make_needed_columns_for_identification():
             "MS/MS Scan Number": [10, 20],
             "Retention time": [1.0, 2.0],
             "PEP": [0.01, 0.02],
+            "Score": [50.0, 60.0],
         }
     )
     out = reader._make_needed_columns_for_identification(pl.from_pandas(df))

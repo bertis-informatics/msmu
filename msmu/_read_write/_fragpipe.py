@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 import pandas as pd
@@ -17,12 +18,12 @@ class FragPipeReader(SearchResultReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
         label: Literal["tmt", "label_free"] | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
-        super().__init__(_drop_search_result=drop_search_result)
+        super().__init__(extra_columns=extra_columns)
         self.search_settings: SearchResultSettings = SearchResultSettings(
             search_engine="fragpipe",
             quantification="fragpipe",
@@ -176,13 +177,13 @@ class TmtFragPipeReader(FragPipeReader):
             self, 
             identification_file: str | Path, 
             identification_df: pd.DataFrame,
-            drop_search_result: bool = False,
+            extra_columns: Sequence[str] = (),
             ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
             label="tmt",
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.quantification_level = "psm"
 
@@ -223,16 +224,16 @@ class LfqFragPipeReader(FragPipeReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
             quantification_file=quantification_file,
             quantification_df=quantification_df,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.label = "label_free"
         self.search_settings.ident_quant_merged = False

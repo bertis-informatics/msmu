@@ -29,7 +29,6 @@ class DummyReader(SearchResultReader):
             "PeptideLength": "peptide_length",
             "Decoy": "decoy",
         }
-        self._cols_to_stringify = ["ScanNum"]
         self.used_feature_cols = self.used_feature_cols + ["decoy"]
         self.search_settings = SearchResultSettings(
             search_engine="dummy",
@@ -84,14 +83,6 @@ def identification_df() -> pd.DataFrame:
     )
 
 
-def test_stringify_cols_casts_to_str(identification_df: pd.DataFrame):
-    reader = DummyReader(identification_df)
-    out = reader._stringify_cols(identification_df)
-    # pandas >=3.0 stores the result under the dedicated string dtype rather than
-    # object; the contract is that every value is a Python str (h5mu-serializable).
-    assert out["ScanNum"].map(type).eq(str).all()
-
-
 def test_make_mudata_input_keeps_decoys_next_to_the_targets(identification_df: pd.DataFrame):
     reader = DummyReader(identification_df, quant_df=None, quant_level=None)
     mudata_input = reader._make_mudata_input()
@@ -100,7 +91,6 @@ def test_make_mudata_input_keeps_decoys_next_to_the_targets(identification_df: p
     assert identifications["decoy"].tolist() == [0, 1]
     # Only the decoy row takes the decoy prefix; the row name stays as the engine gives it.
     assert identifications["proteins"].tolist() == ["P1", "decoy_P2"]
-    assert mudata_input.raw_identification_df.index.tolist() == ["file1.raw.1", "file2.raw.2"]
     assert mudata_input.norm_quant_df is None
 
 
@@ -110,7 +100,7 @@ def test_build_mudata_feature_only(identification_df: pd.DataFrame):
     mdata = reader._build_mudata(mudata_input)
     assert "psm" in mdata.mod
     assert mdata.mod["psm"].var.index.tolist() == ["file1.raw.1", "file2.raw.2"]
-    assert mdata.mod["psm"].varm["search_result"].index.tolist() == ["file1.raw.1", "file2.raw.2"]
+    assert "search_result" not in mdata.mod["psm"].varm
     assert "decoy" not in mdata.mod["psm"].uns
 
 

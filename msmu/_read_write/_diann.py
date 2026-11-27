@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 import pandas as pd
 import polars as pl
@@ -21,9 +22,9 @@ class DiannReader(SearchResultReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
+        extra_columns: Sequence[str] = (),
     ) -> None:
-        super().__init__(_drop_search_result=drop_search_result)
+        super().__init__(extra_columns=extra_columns)
         self.search_settings: SearchResultSettings = SearchResultSettings(
             search_engine="diann",
             quantification="diann",

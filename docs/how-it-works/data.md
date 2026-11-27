@@ -81,11 +81,13 @@ supply peptide intensities: add quantification with [`io.add_quant`](../referenc
     - `quantification_file`: A file path to quantification data (if applicable) (for tools outputting separate quantification files like Sage)
     - `label`: used label (`tmt` or `label_free`)
     - `acquisition`: required as `"dda"` for the implemented MaxQuant and FragPipe readers
-    - `drop_search_result` (Sage, DIA-NN, MaxQuant, DELPI; default `False`): skip keeping the raw search output in `.varm["search_result"]`. It is a full copy of the search table, so dropping it noticeably lowers memory and file size when you do not need to trace values back to the original columns.
+    - `extra_columns`: vendor columns to carry into `.var` under their own names, beyond the ones every reader writes (a `/` in a name becomes `_`)
 - Output
     - `mudata`: Data ingested `MuData` object
-- Columns migrated into `mdata["psm"].var`
-    - `filename`, `peptide`(modified), `stripped_peptide`, `scan_num`, `proteins`, `missed_cleavages`, `peptide_length`, `charge`, `PEP`, `q_value`, `contaminant`, `decoy`
+- Columns migrated into `mdata["psm"].var`, in one order whatever the engine
+    - always: `proteins`, `peptide`(modified), `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant`
+    - when the engine provides them: `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`, `score`, `q_value`
+    - anything else the engine writes: ask for it with `extra_columns`
 - `proteins` holds parsed UniProt accessions in one canonical form across every reader,
   `[decoy_][Cont_]<accession>` (e.g., `P07339`, `Cont_P02769`, `decoy_P07339`), and `contaminant`
   flags whether any member of the group carried a contaminant marker. `decoy_` is set from the
@@ -93,7 +95,7 @@ supply peptide intensities: add quantification with [`io.add_quant`](../referenc
 - Decoy features stay in `.var`, marked by `decoy == 1`; `.uns["decoy"]` in older files is no
   longer read.
 - Quantification data for **LFQ (DDA)** is stored in `peptide` modality.
-- Raw information from a search tool is stored in `mdata["psm"].varm["search_result"]`
+- The raw search table is not kept; `extra_columns` carries the vendor columns you need.
 
 ```python
 mdata = mm.read_sage(

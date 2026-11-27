@@ -12,7 +12,7 @@ A separate wide quantity table (Sage's ``lfq.tsv`` or ``tmt.tsv``), described by
 :class:`~msmu._read_write._curation.QuantityCuration`, is indexed the same way and becomes the
 ``.X`` of the ``psm`` (reporter ions per channel) or of a ``peptide`` modality, as the Sage reader
 builds them.
-The raw table is not kept in ``.varm``: ``.var`` holds the curated columns and ``extra_columns``.
+``.var`` holds the curated columns and, like every reader's, the ``extra_columns`` asked for.
 
 Every decision that depends on the table (which q-value column holds values, whether decoys are
 marked, which columns ``.var`` will have) is made once, in ``__init__``; the read hooks only apply
@@ -38,7 +38,7 @@ from .._utils.fasta import parse_uniprot_accession_group
 from .._utils.peptide import parse_modified_peptide
 from ..logging_utils import get_logger
 from . import label_info
-from ._base_reader import SearchResultReader, SearchResultSettings
+from ._base_reader import VAR_COLUMNS_IN_ORDER, SearchResultReader, SearchResultSettings
 from ._curation import LOG10_PEP, RT_SECONDS, ColumnCuration, Combine, Marking, QuantityCuration
 
 # The unique feature index travels through the identification frame under this name until
@@ -50,29 +50,10 @@ logger = get_logger(__name__)
 # A modification tag in any vendor notation: ``(UniMod:4)``, ``[+57.0215]``, ``(Acetyl (Protein N-term))``.
 _INNERMOST_TAG = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 
-# The ``.var`` columns of a curated read, in the order the engine-specific readers use. The
-# vocabulary is the same whatever the vendor; an optional column is present only when the curation
-# names a source for it. APB's catalog has terms for ``rt``, ``PEP`` and the q-value; the PSM-level
-# columns (``scan_num``, ``missed_cleavages``, ``score``, ``expmass``, ``calcmass``) come from a
+# The optional members of the shared ``.var`` vocabulary (``VAR_COLUMNS_IN_ORDER``): present only when the
+# curation names a source for them. APB's catalog has terms for ``rt``, ``PEP`` and the q-value; the
+# PSM-level columns (``scan_num``, ``missed_cleavages``, ``score``, ``expmass``, ``calcmass``) come from a
 # rule document that declares them.
-VAR_COLUMNS_IN_ORDER: tuple[str, ...] = (
-    "proteins",
-    "peptide",
-    "stripped_peptide",
-    "filename",
-    "scan_num",
-    "charge",
-    "peptide_length",
-    "missed_cleavages",
-    "expmass",
-    "calcmass",
-    "rt",
-    "decoy",
-    "contaminant",
-    "PEP",
-    "score",
-    "q_value",
-)
 OPTIONAL_VAR_COLUMNS: frozenset[str] = frozenset(
     {"scan_num", "missed_cleavages", "expmass", "calcmass", "rt", "PEP", "score", "q_value"}
 )
@@ -172,9 +153,7 @@ class CuratedLongReader(SearchResultReader):
         quantification_df: pl.DataFrame | None = None,
         quantity: QuantityCuration | None = None,
     ) -> None:
-        # The raw table is not kept in .varm; extra_columns carries what .var should hold beyond the
-        # curated columns.
-        super().__init__(_drop_search_result=True)
+        super().__init__(extra_columns=extra_columns)
         if "peptide" not in curation.identification:
             raise ValueError(f"{curation.rule_path}: the curation names no peptide column")
         if (quantity is None) != (quantification_df is None):
@@ -251,7 +230,9 @@ class CuratedLongReader(SearchResultReader):
         self.used_feature_cols = [
             name for name in VAR_COLUMNS_IN_ORDER if name not in OPTIONAL_VAR_COLUMNS or name in present_optional
         ]
-        self._extra_column_names: dict[str, str] = self._validated_extra_columns(extra_columns, header)
+        # Decided here, with the table's header, like every other decision; the base reader appends
+        # the columns when it builds the feature frame.
+        self._extra_column_names = self._extra_column_names_for(header)
         self.used_feature_cols.extend(self._extra_column_names.values())
 
     # --- decisions -------------------------------------------------------------------------------
@@ -311,22 +292,6 @@ class CuratedLongReader(SearchResultReader):
     def _identification_source(self, msmu_name: str) -> pl.Expr:
         return self._source_expression(msmu_name, self.curation.identification[msmu_name], self.curation.combined)
 
-    def _validated_extra_columns(self, extra_columns: Sequence[str], header: frozenset[str]) -> dict[str, str]:
-        """Raw column -> the ``.var`` name it is carried under; refuses unknown and reserved names."""
-        reserved_names = set(self.used_feature_cols)
-        carried: dict[str, str] = {}
-        for raw_column in dict.fromkeys(extra_columns):
-            if raw_column not in header:
-                raise ValueError(f"extra column {raw_column!r} is not in the table header")
-            if raw_column in reserved_names:
-                raise ValueError(
-                    f"extra column {raw_column!r} is a name the reader already writes to .var; it is there already"
-                )
-            # h5py uses "/" as its group separator, so such a name could not be written (see
-            # SearchResultReader._make_h5_safe_varm_columns for the same rule on varm).
-            carried[raw_column] = raw_column.replace("/", "_")
-        return carried
-
     def resolved_columns(self) -> dict[str, str]:
         """msmu column -> the raw column it was read from, as decided for this table."""
         curation = self.curation
@@ -364,7 +329,6 @@ class CuratedLongReader(SearchResultReader):
             self._decoy_expression(identification_df),
             *self._protein_expressions(identification_df),
             *self._scalar_expressions(),
-            *(pl.col(raw).alias(var_name) for raw, var_name in self._extra_column_names.items()),
             self._feature_index_expression().alias(FEATURE_INDEX_WORKING_COLUMN),
         ]
         return identification_df.select(expressions).to_pandas()

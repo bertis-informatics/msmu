@@ -772,12 +772,7 @@ def test_read_search_result_equals_read_sage_lfq_on_the_sample():
     import msmu as mm
 
     reference = mm.read_sage(str(SAGE_LFQ_RESULTS), label="label_free", quantification_file=str(SAGE_LFQ_QUANTITY))
-    curated = mm.read_search_result(
-        str(SAGE_LFQ_RESULTS),
-        software="sage",
-        quantification_file=str(SAGE_LFQ_QUANTITY),
-        extra_columns=["semi_enzymatic"],
-    )
+    curated = mm.read_search_result(str(SAGE_LFQ_RESULTS), software="sage", quantification_file=str(SAGE_LFQ_QUANTITY))
 
     assert list(curated.mod) == ["psm", "peptide"]
     for modality in ("psm", "peptide"):
@@ -786,7 +781,7 @@ def test_read_search_result_equals_read_sage_lfq_on_the_sample():
         assert np.allclose(
             np.asarray(curated[modality].X, dtype=float), np.asarray(reference[modality].X, dtype=float), equal_nan=True
         ), modality
-    assert set(curated["psm"].var.columns) == set(reference["psm"].var.columns)
+    assert list(curated["psm"].var.columns) == list(reference["psm"].var.columns)
     for column in reference["psm"].var.columns:
         _assert_same_values(reference["psm"].var[column], curated["psm"].var[column], column)
     assert curated["psm"].uns["label"] == "label_free"
