@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import polars as pl
 
 import msmu as mm
@@ -46,10 +47,96 @@ def test_every_shipped_document_is_in_apb2_schema_with_one_table_per_level():
         assert _local_document(rule.documents[0])["tables"][0]["input"]["shape"] == "long"
 
 
+# --- MaxQuant evidence.txt, written as MaxQuant 1.6 writes it (the header casing the old reader expects)
+
+
+def _maxquant_evidence(path: Path, *, channels: int = 0) -> Path:
+    """Six evidence rows over two runs: one decoy (whose ``Proteins`` MaxQuant leaves empty), one
+    contaminant, one second peptide of a chimeric spectrum (MULTI-SECPEP); reporter columns when asked."""
+    rows = 6
+    frame = pd.DataFrame(
+        {
+            "Type": ["MULTI-MSMS", "MULTI-MSMS", "MULTI-SECPEP", "MULTI-MSMS", "MULTI-MSMS", "MSMS"],
+            "Reverse": [None, None, None, "+", None, None],
+            "Potential contaminant": [None, "+", None, None, None, None],
+            "Proteins": [f"sp|P{10000 + i}|X{i}_HUMAN" if i != 3 else None for i in range(rows)],
+            "Leading proteins": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(rows)],
+            "Sequence": [f"PEPTIDEK{'ABCDEF'[i]}" for i in range(rows)],
+            "Modified sequence": [f"_PEPTIDEK{'ABCDEF'[i]}_" for i in range(rows)],
+            "Length": [9] * rows,
+            "Missed cleavages": [0, 1, 0, 0, 2, 0],
+            "Charge": [2, 2, 3, 2, 2, 2],
+            "Raw file": ["raw_0", "raw_0", "raw_0", "raw_1", "raw_1", "raw_1"],
+            "MS/MS Scan Number": [str(101 + i) for i in range(rows)],
+            "Retention time": [10.0 + i for i in range(rows)],
+            "PEP": [0.001 * (i + 1) for i in range(rows)],
+            "Score": [100.0 + i for i in range(rows)],
+            "Intensity": [1000.0 * (i + 1) for i in range(rows)],
+            "Mass": [1000.0 + i for i in range(rows)],
+        }
+    )
+    for channel in range(1, channels + 1):
+        frame[f"Reporter intensity corrected {channel}"] = np.arange(1, rows + 1, dtype=float) * channel
+    frame.to_csv(path, sep="\t", index=False)
+    return path
+
+
+# --- FragPipe psm.tsv and combined_modified_peptide.tsv, as FragPipe 22 writes them --------------------
+
+
+def _fragpipe_psm(path: Path, *, channels: tuple[str, ...] = ()) -> Path:
+    """Six PSMs over two runs; an unmodified peptide has an empty ``Modified Peptide``, one row maps
+    extra proteins. ``observed mass`` doubles ``Observed Mass`` for the old reader, which expects it."""
+    runs = ["runA", "runA", "runA", "runB", "runB", "runB"]
+    frame = pd.DataFrame(
+        {
+            "Spectrum": [f"{run}.{101 + i:05d}.{101 + i:05d}.2" for i, run in enumerate(runs)],
+            "Spectrum File": [f"interact-{run}.pep.xml" for run in runs],
+            "Peptide": ["PEPTIDEKA", "PEPTIDEKB", "PEPTIDEKC"] * 2,
+            "Modified Peptide": ["PEPTIDEKA", None, "PEPTIDEKC", None, "n[42.0106]PEPTIDEKB", "PEPTIDEKC"],
+            "Peptide Length": [9] * 6,
+            "Charge": [2, 2, 3, 2, 2, 3],
+            "Retention": [600.0 + 60 * i for i in range(6)],
+            "Observed Mass": [1000.5 + i for i in range(6)],
+            "observed mass": [1000.5 + i for i in range(6)],
+            "Calculated Peptide Mass": [1000.0 + i for i in range(6)],
+            "Expectation": [1e-5] * 6,
+            "Hyperscore": [20.0 + i for i in range(6)],
+            "PeptideProphet Probability": [0.99] * 6,
+            "Number of Missed Cleavages": [0, 1, 0, 0, 1, 0],
+            "Intensity": [1e6 * (i + 1) for i in range(6)],
+            "Protein": ["sp|P11111|A_HUMAN", "sp|P22222|B_HUMAN", "sp|P33333|C_HUMAN"] * 2,
+            "Protein ID": ["P11111", "P22222", "P33333"] * 2,
+            "Mapped Proteins": ["sp|P44444|D_HUMAN, sp|P55555|E_HUMAN", None, "", "sp|P44444|D_HUMAN", None, None],
+        }
+    )
+    for position, channel in enumerate(channels, start=1):
+        frame[channel] = np.arange(1, 7, dtype=float) * position
+    frame.to_csv(path, sep="\t", index=False)
+    return path
+
+
+def _fragpipe_combined_modified_peptide(path: Path) -> Path:
+    pd.DataFrame(
+        {
+            "Peptide Sequence": ["PEPTIDEKA", "PEPTIDEKB", "PEPTIDEKB", "PEPTIDEKC"],
+            "Modified Sequence": ["PEPTIDEKA", "PEPTIDEKB", "n[42.0106]PEPTIDEKB", "PEPTIDEKC"],
+            "Protein": ["sp|P11111|A_HUMAN", "sp|P22222|B_HUMAN", "sp|P22222|B_HUMAN", "sp|P33333|C_HUMAN"],
+            "Protein ID": ["P11111", "P22222", "P22222", "P33333"],
+            "Gene": ["A", "B", "B", "C"],
+            "runA Intensity": [1e6, 2e6, 0.0, 3e6],
+            "runB Intensity": [4e6, 0.0, 5e6, 6e6],
+        }
+    ).to_csv(path, sep="\t", index=False)
+    return path
+
+
 # The table each upstream-meant document is compiled against by apb2, as the upstream fixture would be.
 def _sample_table(document_path: str, tmp_path: Path) -> Path:
     if document_path == "sage/rules.json":
         return SAGE_RESULTS
+    if document_path == "maxquant/rules.json":
+        return _maxquant_evidence(tmp_path / "evidence.txt")
     raise KeyError(document_path)
 
 
@@ -70,7 +157,7 @@ def test_shipped_documents_meant_for_upstream_compile_with_apb2(tmp_path):
             with resources.as_file(resources.files(RULE_DOCUMENTS_PACKAGE).joinpath(document_path)) as file_path:
                 ParseRuleCompiler.from_rule(sample, Path(file_path))
             compiled.append(document_path)
-    assert compiled == ["sage/rules.json"]
+    assert compiled == ["sage/rules.json", "maxquant/rules.json"]
 
 
 def test_local_sage_rule_resolves_the_psm_columns():
@@ -218,3 +305,156 @@ def test_a_wide_layer_written_as_a_template_names_the_samples_too():
     assert quantity.sample_columns == {"Intensity A.raw": "A.raw", "Intensity B.raw": "B.raw"}
     assert quantity.feature_key == {"peptide": "Sequence"}
     assert quantity.samples_are == "run"
+
+
+# --- MaxQuant: the shipped evidence documents against read_maxquant ------------------------------------
+
+
+def _dense(X) -> np.ndarray:
+    return np.asarray(X.todense() if hasattr(X, "todense") else X, dtype=float)
+
+
+def test_read_search_result_equals_read_maxquant_lfq(tmp_path):
+    path = _maxquant_evidence(tmp_path / "evidence.txt")
+    reference = mm.read_maxquant(str(path), label="label_free", acquisition="dda")
+    curated = mm.read_search_result(str(path), software="maxquant")
+    reference_psm, curated_psm = reference["psm"], curated["psm"]
+
+    # The second peptide of a chimeric spectrum is left out, as read_maxquant leaves it out.
+    assert reference_psm.shape[1] == curated_psm.shape[1] == 5
+    assert curated_psm.uns["curation"]["source"] == "msmu"
+    assert curated_psm.uns["curation"]["excluded_rows"] == {"Type": ["MULTI-SECPEP"]}
+    assert list(curated_psm.obs_names) == list(reference_psm.obs_names)
+    # Rows keep the file order on both sides; the index conventions differ (run.scan vs run.peptide+charge).
+    reference_var = reference_psm.var.reset_index(drop=True)
+    curated_var = curated_psm.var.reset_index(drop=True)
+    assert set(reference_var.columns) - set(curated_var.columns) == set()
+    for column in reference_var.columns:
+        _assert_same_values(reference_var[column], curated_var[column], column)
+    assert curated_var["proteins"].tolist()[2] == "decoy_P10003"  # the decoy row took Leading proteins (coalesce)
+    assert curated_var["score"].tolist() == [100.0, 101.0, 103.0, 104.0, 105.0]
+    # read_maxquant sums Intensity per peptide and run into a peptide modality; the curated read keeps
+    # it per evidence row in psm, and the sums agree.
+    assert "peptide" not in curated.mod
+    rows = curated_var[["filename", "peptide"]].copy()
+    rows["intensity"] = np.nansum(_dense(curated_psm.X), axis=0)
+    ours = rows.groupby(["peptide", "filename"])["intensity"].sum().unstack("filename")
+    theirs = pd.DataFrame(_dense(reference["peptide"].X).T, index=reference["peptide"].var_names, columns=reference["peptide"].obs_names)
+    assert list(ours.index) == list(theirs.index)
+    assert np.allclose(np.nan_to_num(ours[theirs.columns].to_numpy()), np.nan_to_num(theirs.to_numpy()))
+
+
+def test_read_search_result_equals_read_maxquant_tmt(tmp_path):
+    path = _maxquant_evidence(tmp_path / "evidence.txt", channels=6)
+    reference = mm.read_maxquant(str(path), label="tmt", acquisition="dda")["psm"]
+    curated = mm.read_search_result(str(path), software="maxquant")["psm"]
+
+    assert list(curated.obs_names) == list(reference.obs_names) == ["TMT126", "TMT127", "TMT128", "TMT129", "TMT130", "TMT131"]
+    assert curated.uns["label"] == "tmt"
+    assert curated.uns["curation"]["quantity"]["rule"] == "maxquant/tmt.json"
+    assert "intensity" not in curated.uns["curation"]["columns"]  # the channels outrank the MS1 intensity
+    reference_var = reference.var.reset_index(drop=True)
+    curated_var = curated.var.reset_index(drop=True)
+    for column in reference_var.columns:
+        _assert_same_values(reference_var[column], curated_var[column], column)
+    assert np.allclose(_dense(curated.X), _dense(reference.X), equal_nan=True)
+
+
+# --- FragPipe: the shipped psm.tsv documents against read_fragpipe -------------------------------------
+
+
+def test_read_search_result_equals_read_fragpipe_tmt(tmp_path):
+    path = _fragpipe_psm(tmp_path / "psm.tsv", channels=("126", "127N", "128C"))
+    reference = mm.read_fragpipe(str(path), label="tmt", acquisition="dda")["psm"]
+    curated = mm.read_search_result(str(path), software="fragpipe")["psm"]
+
+    assert list(curated.obs_names) == list(reference.obs_names) == ["TMT126", "TMT127N", "TMT128C"]
+    assert list(curated.var_names) == list(reference.var_names)  # run.scan on both sides, from the spectrum id
+    assert set(reference.var.columns) <= set(curated.var.columns)
+    for column in reference.var.columns:
+        _assert_same_values(reference.var[column], curated.var[column], column)
+    assert curated.var["peptide"].tolist()[1] == "PEPTIDEKB"  # empty Modified Peptide -> Peptide
+    assert curated.var["proteins"].tolist()[0] == "P11111;P44444;P55555"  # Protein + Mapped Proteins
+    assert curated.var["rt"].tolist()[0] == 10.0  # seconds -> minutes
+    assert np.allclose(_dense(curated.X), _dense(reference.X), equal_nan=True)
+    assert curated.uns["label"] == "tmt"
+
+
+def test_read_search_result_equals_read_fragpipe_lfq(tmp_path):
+    psm = _fragpipe_psm(tmp_path / "psm.tsv")
+    quantity = _fragpipe_combined_modified_peptide(tmp_path / "combined_modified_peptide.tsv")
+    reference = mm.read_fragpipe(str(psm), label="label_free", acquisition="dda", quantification_file=str(quantity))
+    curated = mm.read_search_result(str(psm), software="fragpipe", quantification_file=str(quantity))
+
+    assert list(curated.mod) == list(reference.mod) == ["psm", "peptide"]
+    for modality in ("psm", "peptide"):
+        assert list(curated[modality].obs_names) == list(reference[modality].obs_names), modality
+        assert list(curated[modality].var_names) == list(reference[modality].var_names), modality
+        assert np.allclose(_dense(curated[modality].X), _dense(reference[modality].X), equal_nan=True), modality
+    assert curated["psm"].uns["curation"]["quantity"]["rule"] == "fragpipe/lfq.json"
+
+
+def test_a_more_specific_wide_layer_keeps_its_columns():
+    from msmu._read_write._local_curation import _DeclaredNames, _local_document
+    from msmu._read_write._rule_curation import _RuleDeclaration, compose_quantity_curation, flatten_level
+
+    document = _local_document("fragpipe/lfq.json")
+    table = document["tables"][0]
+    declaration = _RuleDeclaration.from_mapping("fragpipe/lfq.json", flatten_level(document, table, "peptidoform"))
+    header = ["Peptide Sequence", "Modified Sequence", "A Intensity", "A MaxLFQ Intensity", "A Spectral Count", "B Intensity"]
+    quantity = compose_quantity_curation(
+        software_name="FragPipe",
+        slug="fragpipe",
+        declaration=declaration,
+        names=_DeclaredNames(declaration),
+        header=header,
+        rule_level="peptidoform",
+        provenance={},
+        names_used_key="declared_names",
+        fallback_to_primary_layer=False,
+    )
+
+    assert quantity is not None
+    assert quantity.sample_columns == {"A Intensity": "A", "B Intensity": "B"}
+
+
+# --- DelPi: the shipped document against read_delpi ---------------------------------------------------
+
+
+def _delpi_table(path: Path) -> Path:
+    runs = ["runA", "runA", "runA", "runB", "runB", "runB"]
+    pd.DataFrame(
+        {
+            "run_name": runs,
+            "pmsm_index": [str(i + 1) for i in range(6)],
+            "fasta_id": ["sp|P11111|A_HUMAN", "sp|P22222|B_HUMAN", "sp|P33333|C_HUMAN"] * 2,
+            "peptide": ["PEPTIDEKA", "PEPTIDEKB", "PEPTIDEKC"] * 2,
+            "modified_sequence": ["PEPTIDEKA", "PEPTIDEKB", "PEPTIDEKC"] * 2,
+            "frame_num": [100 + i for i in range(6)],
+            "precursor_charge": [2, 2, 3, 2, 2, 3],
+            "sequence_length": [9] * 6,
+            "posterior_error": [0.01] * 6,
+            "global_precursor_q_value": [0.001] * 6,
+            "score": [10.0 + i for i in range(6)],
+            "is_decoy": [0, 0, 0, 0, 0, 1],
+            "ms2_area": [1000.0 * (i + 1) for i in range(6)],
+        }
+    ).to_csv(path, sep="\t", index=False)
+    return path
+
+
+def test_read_search_result_equals_read_delpi(tmp_path):
+    path = _delpi_table(tmp_path / "delpi.tsv")
+    reference = mm.read_delpi(str(path))["psm"]
+    curated = mm.read_search_result(str(path), software="delpi")["psm"]
+
+    assert list(curated.var_names) == list(reference.var_names)  # run.pmsm_index, the rule's own key
+    assert list(curated.obs_names) == list(reference.obs_names)
+    assert set(reference.var.columns) <= set(curated.var.columns)
+    for column in reference.var.columns:
+        _assert_same_values(reference.var[column], curated.var[column], column)
+    # The curated read stores the observed cells sparsely; read_delpi writes NaN for the absent ones.
+    assert np.allclose(_dense(curated.X), np.nan_to_num(_dense(reference.X)))
+    assert np.array_equal(_dense(curated.X) != 0, np.isfinite(_dense(reference.X)))
+    for key in ("level", "search_engine", "quantification", "label", "acquisition"):
+        assert curated.uns[key] == reference.uns[key], key

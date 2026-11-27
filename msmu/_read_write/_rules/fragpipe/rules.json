@@ -1,0 +1,102 @@
+{
+  "schema_version": "0.11",
+  "file_version": "1",
+  "software_name": "FragPipe",
+  "software_version_pattern": "^(1[89]|2[0-9])\\.",
+  "hierarchy": "psm",
+  "parameter_file": "required",
+  "tables": [
+    {
+      "input": {
+        "shape": "long",
+        "extensions": [".tsv"]
+      },
+      "base": {
+        "defaults": {
+          "var": {"type": "string", "required": false, "per_feature": "first"},
+          "obs": {"type": "string", "required": true},
+          "layers": {"encoding_mode": "numeric", "type": "number", "required": false}
+        }
+      },
+      "levels": {
+        "psm": {
+          "axis": {
+            "obs_keys": ["filename"],
+            "var_keys": ["scan_num"]
+          },
+          "measurements": {
+            "primary_layer": "score",
+            "repeated_cells": {"mode": "error"},
+            "layers": [
+              {"name": "score", "source": "Hyperscore"},
+              {"name": "Nextscore", "source": "Nextscore"},
+              {"name": "Expectation", "source": "Expectation"},
+              {"name": "PeptideProphet_Probability", "source": "PeptideProphet Probability"},
+              {"name": "rt_seconds", "source": "Retention"},
+              {"name": "expmass", "source": "Observed Mass"},
+              {"name": "calcmass", "source": "Calculated Peptide Mass"},
+              {"name": "Delta_Mass", "source": "Delta Mass"},
+              {"name": "Intensity", "source": "Intensity"},
+              {"name": "Purity", "source": "Purity"}
+            ]
+          },
+          "columns": {
+            "obs": [
+              {"name": "filename", "source": "Spectrum"}
+            ],
+            "var": [
+              {"name": "scan_num", "source": "Spectrum", "required": true},
+              {"name": "Spectrum_File", "source": "Spectrum File"},
+              {"name": "Peptide", "source": "Peptide", "required": true},
+              {"name": "Modified_Peptide", "source": "Modified Peptide", "required": true},
+              {"name": "Extended_Peptide", "source": "Extended Peptide"},
+              {"name": "charge", "source": "Charge", "type": "integer", "required": true},
+              {"name": "missed_cleavages", "source": "Number of Missed Cleavages", "type": "integer"},
+              {"name": "Number_of_Enzymatic_Termini", "source": "Number of Enzymatic Termini", "type": "integer"},
+              {"name": "Assigned_Modifications", "source": "Assigned Modifications"},
+              {"name": "Observed_Modifications", "source": "Observed Modifications"},
+              {"name": "Is_Unique", "source": "Is Unique"},
+              {"name": "Protein", "source": "Protein", "required": true},
+              {"name": "Protein_ID", "source": "Protein ID"},
+              {"name": "Entry_Name", "source": "Entry Name"},
+              {"name": "Gene", "source": "Gene"},
+              {"name": "Protein_Description", "source": "Protein Description"},
+              {"name": "Mapped_Genes", "source": "Mapped Genes"},
+              {"name": "Mapped_Proteins", "source": "Mapped Proteins"},
+              {
+                "name": "Proteins",
+                "inputs": ["Protein", "Mapped_Proteins"],
+                "how": "join_nonempty",
+                "separator": ";",
+                "roles": ["fasta_accessions", "protein_assignment"]
+              },
+              {"name": "peptidoform", "inputs": ["Modified_Peptide", "Peptide"], "how": "coalesce"},
+              {
+                "name": "ProForma_peptidoform",
+                "inputs": ["peptidoform"],
+                "how": "proforma_sequence",
+                "case_sensitive": false,
+                "unknown_policy": "preserve"
+              },
+              {"name": "ProForma_peptide", "inputs": ["peptidoform"], "how": "stripped_sequence"},
+              {"name": "apb_Decoy", "inputs": ["Proteins"], "how": "decoy", "prefix": "rev_", "separator": ";"},
+              {"name": "apb_Contaminant", "how": "unmarked"}
+            ]
+          },
+          "sequence_syntax": {
+            "vendor_sequence": {
+              "parser": "token_regex",
+              "token_pattern": "^n\\[(?P<nterm>[^\\]]+)\\]|\\[(?P<residue>[^\\]]+)\\]",
+              "token_position": "after_residue"
+            }
+          },
+          "modification_map": {
+            "57.0215": "UNIMOD:4",
+            "15.9949": "UNIMOD:35",
+            "42.0106": "UNIMOD:1"
+          }
+        }
+      }
+    }
+  ]
+}

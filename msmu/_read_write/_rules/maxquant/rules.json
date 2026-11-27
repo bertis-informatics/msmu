@@ -1,0 +1,100 @@
+{
+  "schema_version": "0.11",
+  "file_version": "1",
+  "software_name": "MaxQuant",
+  "software_version_pattern": "^(1\\.5|1\\.6|2\\.)",
+  "hierarchy": "lfq",
+  "parameter_file": "required",
+  "tables": [
+    {
+      "input": {
+        "shape": "long",
+        "extensions": [".txt"]
+      },
+      "base": {
+        "defaults": {
+          "var": {"type": "string", "required": false, "per_feature": "first"},
+          "obs": {"type": "string", "required": false},
+          "layers": {"encoding_mode": "numeric", "type": "number", "required": false}
+        }
+      },
+      "levels": {
+        "peptidoform_ion": {
+          "axis": {
+            "obs_keys": ["Raw_file"],
+            "var_keys": ["ProForma_ion"]
+          },
+          "measurements": {
+            "primary_layer": "Intensity",
+            "repeated_cells": {"mode": "keep_best", "by": "PEP", "best": "lowest", "sum": ["Intensity"]},
+            "layers": [
+              {"name": "Intensity", "source": "Intensity", "roles": ["abundance"], "missing_values": ["<=0"]},
+              {"name": "PEP", "source": "PEP"},
+              {"name": "score", "source": "Score"},
+              {"name": "rt", "source": "Retention time"},
+              {"name": "Retention_length", "source": "Retention length"},
+              {"name": "Calibrated_retention_time", "source": "Calibrated retention time"},
+              {"name": "MS_MS_count", "source": "MS/MS count", "version": "^2\\."},
+              {"name": "MS_MS_count", "source": "MS/MS Count", "version": "^1\\."}
+            ]
+          },
+          "columns": {
+            "obs": [
+              {"name": "Raw_file", "source": "Raw file", "required": true},
+              {"name": "Experiment", "source": "Experiment"},
+              {"name": "Fraction", "source": "Fraction"}
+            ],
+            "var": [
+              {"name": "Sequence", "source": "Sequence", "required": true},
+              {"name": "Modified_sequence", "source": "Modified sequence", "required": true},
+              {"name": "Modifications", "source": "Modifications"},
+              {"name": "charge", "source": "Charge", "type": "integer", "required": true},
+              {"name": "Type", "source": "Type", "required": true},
+              {"name": "scan_num", "source": "MS/MS scan number", "version": "^2\\."},
+              {"name": "scan_num", "source": "MS/MS Scan Number", "version": "^1\\."},
+              {"name": "missed_cleavages", "source": "Missed cleavages", "type": "integer"},
+              {"name": "Mass", "source": "Mass", "type": "number"},
+              {"name": "Proteins_reported", "source": "Proteins"},
+              {"name": "Leading_proteins", "source": "Leading Proteins", "version": "^1\\.5\\.[0-2](\\.|$)"},
+              {"name": "Leading_proteins", "source": "Leading proteins", "version": "^(1\\.5\\.([3-9]|\\d{2,})|1\\.6|2\\.)"},
+              {
+                "name": "Proteins",
+                "inputs": ["Proteins_reported", "Leading_proteins"],
+                "how": "coalesce",
+                "roles": ["fasta_accessions", "protein_assignment"]
+              },
+              {
+                "name": "ProForma_peptidoform",
+                "inputs": ["Modified_sequence"],
+                "how": "proforma_sequence",
+                "case_sensitive": false,
+                "unknown_policy": "preserve"
+              },
+              {"name": "ProForma_peptide", "inputs": ["Modified_sequence"], "how": "stripped_sequence"},
+              {"name": "ProForma_ion", "inputs": ["ProForma_peptidoform", "charge"], "how": "proforma_ion"},
+              {"name": "Reverse", "source": "Reverse", "version": "^(1\\.|2\\.[0-7](\\.|$))"},
+              {"name": "Reverse", "source": "Decoy", "version": "^2\\.([89]|\\d{2,})(\\.|$)"},
+              {"name": "Potential_contaminant", "source": "Potential contaminant"},
+              {"name": "apb_Decoy", "inputs": ["Reverse"], "how": "decoy", "equals": "+"},
+              {"name": "apb_Contaminant", "inputs": ["Potential_contaminant"], "how": "contaminant", "equals": "+"}
+            ]
+          },
+          "sequence_syntax": {
+            "vendor_sequence": {
+              "parser": "token_regex",
+              "token_pattern": "^\\((?P<nterm>[^()]*(?:\\([^()]*\\)[^()]*)*)\\)|\\((?P<residue>[^()]*(?:\\([^()]*\\)[^()]*)*)\\)",
+              "token_position": "after_residue"
+            }
+          },
+          "modification_map": {
+            "ac": "UNIMOD:1",
+            "ox": "UNIMOD:35",
+            "Acetyl (Protein N-term)": "UNIMOD:1",
+            "Oxidation (M)": "UNIMOD:35",
+            "Carbamidomethyl (C)": "UNIMOD:4"
+          }
+        }
+      }
+    }
+  ]
+}

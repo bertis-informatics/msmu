@@ -67,12 +67,34 @@ class LocalRule:
 
 LOCAL_RULES: Mapping[str, LocalRule] = {
     "sage": LocalRule(software_name="Sage", documents=("sage/rules.json", "sage/tmt.json"), acquisition="dda"),
+    # evidence.txt as msmu's MaxQuant reader reads it: APB packages a rule for the same table, but
+    # without the scan, score and missed-cleavage columns msmu shows, and MaxQuant's second peptide
+    # of a chimeric spectrum (MULTI-SECPEP) is left out as that reader leaves it out.
+    "maxquant": LocalRule(
+        software_name="MaxQuant",
+        documents=("maxquant/rules.json", "maxquant/tmt.json"),
+        acquisition="dda",
+        exclude_rows={"Type": ("MULTI-SECPEP",)},
+    ),
+    # psm.tsv has no run column: the run and the scan both come from the spectrum id, which apb2
+    # cannot express, so the identification document stays msmu's own; the TMT channels sit in the
+    # same table (reporter labels as column names), the label-free quantity in combined_modified_peptide.tsv.
+    "fragpipe": LocalRule(
+        software_name="FragPipe",
+        documents=("fragpipe/rules.json", "fragpipe/tmt.json", "fragpipe/lfq.json"),
+        acquisition="dda",
+    ),
+    # Bertis's own DIA engine: a precursor table keyed by run and pmsm_index, as read_delpi indexes it.
+    "delpi": LocalRule(software_name="DelPi", documents=("delpi/rules.json",), acquisition="dia"),
 }
 
-# Documents not meant for upstream as they are: a table of PSMs by isobaric channel needs an axis
-# apb2 does not have (its wide capture must be the ``sample``, and a level belongs to one table).
-# Every other shipped document compiles under apb2.
-MSMU_ONLY_DOCUMENTS: frozenset[str] = frozenset({"sage/tmt.json"})
+# Documents not meant for upstream as they are. A table of PSMs by isobaric channel needs an axis
+# apb2 does not have (its wide capture must be the ``sample``, and a level belongs to one table);
+# FragPipe's psm.tsv has no run column, so its run comes from the spectrum id, which apb2 cannot
+# express; DelPi is Bertis's own engine. Every other shipped document compiles under apb2.
+MSMU_ONLY_DOCUMENTS: frozenset[str] = frozenset(
+    {"sage/tmt.json", "maxquant/tmt.json", "fragpipe/rules.json", "fragpipe/tmt.json", "fragpipe/lfq.json", "delpi/rules.json"}
+)
 
 
 @lru_cache(maxsize=None)
