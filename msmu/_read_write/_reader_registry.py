@@ -4,7 +4,10 @@ import mudata as md
 import pandas as pd
 
 from ..logging_utils import get_logger
+from ._apb_curation import apb_curation, apb_quantity_curation
+from ._local_curation import local_curation, local_quantity_curation
 from ._base_reader import SearchResultDataFrameConverter
+from ._curated_reader import CuratedLongReader
 from ._diann import DiannReader
 from ._sage import LfqSageReader, TmtSageReader
 from ._maxquant import MaxTmtReader, MaxLfqReader, MaxQuantDataFrameConverter
@@ -15,6 +18,104 @@ from .._preprocessing._meta import read_sdrf as _read_sdrf
 from .._core._provenance import log_provenance
 
 logger = get_logger(__name__)
+
+
+def _as_file_list(identification_file: str | Path | list) -> list:
+    if isinstance(identification_file, list):
+        return identification_file
+    if isinstance(identification_file, (str, Path)):
+        return [identification_file]
+    raise ValueError("Argument identification_file should be a string, Path, or list of strings/Paths.")
+
+
+@log_provenance(file_inputs=("identification_file", "quantification_file"))
+def read_search_result(
+    identification_file: str | Path | list,
+    software: str,
+    *,
+    quantification_file: str | Path | list | None = None,
+    version: str | None = None,
+    extra_columns: list[str] | None = None,
+) -> md.MuData:
+    """
+    Reads a search engine's long result table (one row per run and feature) with the columns a rule
+    document names, and returns a `MuData` object. Experimental: the result is verified against
+    `read_diann` and `read_sage` only, and the rule documents and their names may still change.
+
+    The column mapping comes from a rule document for `software`: one msmu ships (Sage
+    `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi), else apb2's with
+    apb-catalog's entries (DIA-NN, Spectronaut, AlphaDIA, ...; requires the optional dependency
+    `msmu[apb]`). It says which
+    column is the run, the peptide, the charge, the proteins, the decoy flag, the identification
+    scores and the quantity, so no engine-specific reader is needed. The table is read by msmu into
+    the long `psm` layout; APB's parser is not used, and the raw table is not kept in `.varm`. A
+    PSM table (run x scan) is indexed `run.scan`, a precursor table (run x peptidoform x charge)
+    `run.peptidecharge`. `.var` has the same columns whatever the software: `proteins`, `peptide`,
+    `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy` and `contaminant` always,
+    and `rt`, `PEP`, `q_value`, `scan_num`, `missed_cleavages`, `score`, `expmass`, `calcmass` when
+    the rule names a source for them (`extra_columns` carries anything else). A quantity the
+    engine writes to a separate wide table is read with `quantification_file`, described by the
+    same rule document: Sage's `tmt.tsv` becomes the `.X` of `psm` (one observation per channel,
+    `TMT126`, ...), its `lfq.tsv` a `peptide` modality, as `read_sage` builds them. Reporter-ion
+    channels written into the identification table itself (MaxQuant's `Reporter intensity
+    corrected N`, FragPipe's `126`, `127N`, ...) are read without a second file.
+
+    Parameters:
+        identification_file: Path or URL to the vendor table (DIA-NN `report.parquet`, Spectronaut
+            report, Sage `results.sage.tsv`, ...), or a list of files.
+        software: The software that wrote the table (`'diann'`, `'spectronaut'`, `'alphadia'`,
+            `'sage'`, ...). Case and punctuation are ignored.
+        quantification_file: Path or URL to the engine's separate quantity table (Sage `tmt.tsv` or
+            `lfq.tsv`), or a list of files. Not for a table that carries its quantity itself.
+        version: The software version, when the header alone cannot tell the rule variants apart.
+        extra_columns: Vendor columns to carry into `.var` under their own names, beyond the
+            curated ones (for example `["Precursor.Mz", "Proteotypic"]`). A column the reader
+            already writes, such as `PEP`, is refused; a `/` in a name becomes `_`.
+
+    Returns:
+        A `MuData` object with the `psm` modality.
+    """
+    identification_files = _as_file_list(identification_file)
+    identification_file_, identification_df_ = SearchResultDataFrameConverter().convert(identification_files)
+
+    curation = local_curation(software, identification_df_.columns, version=version)
+    if curation is None:
+        curation = apb_curation(software, identification_df_.columns, version=version)
+    logger.info(
+        "Curated %s read with rule %s (%s)",
+        curation.software_name,
+        curation.rule_path,
+        curation.software_version_pattern,
+    )
+
+    quantification_file_, quantification_df_, quantity = None, None, None
+    if quantification_file is not None:
+        quantification_file_, quantification_df_ = SearchResultDataFrameConverter().convert(
+            _as_file_list(quantification_file)
+        )
+        quantity = local_quantity_curation(software, quantification_df_.columns, version=version)
+        if quantity is None:
+            quantity = apb_quantity_curation(software, quantification_df_.columns, version=version)
+        logger.info("Quantity table read with rule %s at level %s", quantity.rule_path, quantity.level)
+    else:
+        # Reporter-ion channels inside the identification table (MaxQuant, FragPipe) come from a
+        # channel document of the same software that declares no feature key.
+        embedded = local_quantity_curation(software, identification_df_.columns, version=version)
+        if embedded is not None and not embedded.feature_key:
+            quantification_file_, quantification_df_, quantity = identification_file_, identification_df_, embedded
+            logger.info("Quantity columns read from the identification table with rule %s", embedded.rule_path)
+
+    mdata = CuratedLongReader(
+        identification_file=identification_file_,
+        identification_df=identification_df_,
+        curation=curation,
+        extra_columns=extra_columns or (),
+        quantification_file=quantification_file_,
+        quantification_df=quantification_df_,
+        quantity=quantity,
+    ).read()
+    return mdata
+
 
 
 @log_provenance(file_inputs=("identification_file", "quantification_file"))
