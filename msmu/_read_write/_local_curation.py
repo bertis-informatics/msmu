@@ -97,6 +97,11 @@ MSMU_ONLY_DOCUMENTS: frozenset[str] = frozenset(
 )
 
 
+def shipped_software() -> list[str]:
+    """The software slugs msmu ships rule documents for."""
+    return sorted(LOCAL_RULES)
+
+
 @lru_cache(maxsize=None)
 def _local_document(document: str) -> dict[str, Any]:
     return json.loads(resources.files(RULE_DOCUMENTS_PACKAGE).joinpath(document).read_text(encoding="utf-8"))

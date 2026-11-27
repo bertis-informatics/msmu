@@ -103,6 +103,11 @@ def _installed_version(distribution_name: str) -> str:
         return "unknown"
 
 
+def packaged_software() -> list[str]:
+    """The software slugs apb2 packages rules for (needs the optional dependency ``msmu[apb]``)."""
+    return sorted(_software_rules_by_slug())
+
+
 # --- Choosing the rule variant ------------------------------------------------------------------
 
 

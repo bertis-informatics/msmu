@@ -723,6 +723,25 @@ def test_read_search_result_logs_first_command(monkeypatch):
     _assert_cmd(out, "read_search_result")
 
 
+def test_an_unknown_software_is_refused_with_the_known_ones(monkeypatch):
+    from msmu._read_write import _reader_registry as rr
+
+    monkeypatch.setattr(rr, "packaged_software", lambda: ["diann", "spectronaut"])
+    with pytest.raises(ValueError, match=r"no rule document for 'sgae'.*msmu ships documents for \['delpi', 'fragpipe', 'maxquant', 'sage'\].*apb2 packages rules for \['diann', 'spectronaut'\]"):
+        rr.read_search_result("report.parquet", software="sgae")
+
+
+def test_an_unknown_software_without_apb_names_the_shipped_ones_and_the_extra(monkeypatch):
+    from msmu._read_write import _reader_registry as rr
+
+    def no_apb():
+        raise ImportError("apb2 is not installed")
+
+    monkeypatch.setattr(rr, "packaged_software", no_apb)
+    with pytest.raises(ValueError, match=r"msmu ships documents for \['delpi', 'fragpipe', 'maxquant', 'sage'\].*msmu\[apb\]"):
+        rr.read_search_result("report.parquet", software="sgae")
+
+
 def test_read_search_result_is_exported():
     import msmu as mm
 

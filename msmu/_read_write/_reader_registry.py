@@ -4,10 +4,11 @@ import mudata as md
 import pandas as pd
 
 from ..logging_utils import get_logger
-from ._apb_curation import apb_curation, apb_quantity_curation
-from ._local_curation import local_curation, local_quantity_curation
+from ._apb_curation import apb_curation, apb_quantity_curation, packaged_software
+from ._local_curation import local_curation, local_quantity_curation, shipped_software
 from ._base_reader import SearchResultDataFrameConverter
 from ._curated_reader import CuratedLongReader
+from ._curation import software_slug
 from ._diann import DiannReader
 from ._sage import LfqSageReader, TmtSageReader
 from ._maxquant import MaxTmtReader, MaxLfqReader, MaxQuantDataFrameConverter
@@ -26,6 +27,26 @@ def _as_file_list(identification_file: str | Path | list) -> list:
     if isinstance(identification_file, (str, Path)):
         return [identification_file]
     raise ValueError("Argument identification_file should be a string, Path, or list of strings/Paths.")
+
+
+def _check_software_is_known(software: str) -> None:
+    """Refuse a software no rule document covers, naming the ones that are covered: the documents
+    msmu ships, and apb2's packaged rules when the optional dependency is installed."""
+    slug = software_slug(software)
+    if slug in shipped_software():
+        return
+    try:
+        packaged = packaged_software()
+    except ImportError as error:
+        raise ValueError(
+            f"no rule document for {software!r}: msmu ships documents for {shipped_software()}; "
+            'reading other software needs the optional dependency (pip install "msmu[apb]")'
+        ) from error
+    if slug not in packaged:
+        raise ValueError(
+            f"no rule document for {software!r}: msmu ships documents for {shipped_software()}, "
+            f"apb2 packages rules for {packaged}"
+        )
 
 
 @log_provenance(file_inputs=("identification_file", "quantification_file"))
@@ -75,6 +96,7 @@ def read_search_result(
     Returns:
         A `MuData` object with the `psm` modality.
     """
+    _check_software_is_known(software)
     identification_files = _as_file_list(identification_file)
     identification_file_, identification_df_ = SearchResultDataFrameConverter().convert(identification_files)
 
