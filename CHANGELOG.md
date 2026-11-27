@@ -8,6 +8,17 @@ from git tags via setuptools-scm.
 
 ### Added
 
+- **`mm.read_search_result` reads any long search-result table a rule document describes
+  (experimental).** The column mapping comes from apb2's rule and apb-catalog's entries
+  (`pip install "msmu[apb]"`), or
+  from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
+  FragPipe `psm.tsv`, DelPi); msmu reads the file itself into `psm`, a PSM table indexed by run
+  and scan, a precursor table by run, peptide and charge, with the same `.var` columns whatever
+  the software and `extra_columns` for the rest. `quantification_file` reads a quantity the engine
+  writes separately (Sage `tmt.tsv` into the `psm` channels, Sage `lfq.tsv` and FragPipe
+  `combined_modified_peptide.tsv` into a `peptide` modality); TMT channels inside the table are
+  read without it. The result equals the engine-specific readers' on the DIA-NN tutorial report,
+  the Sage samples and MaxQuant, FragPipe and DelPi tables.
 - **`mm.pp.filter` filters in one call.** It evaluates one condition on `.var`, `.obs`, a
   `.varm` or `.obsm` table, or a layer (per cell, `on="layers"`) and removes what fails it;
   `include_decoy=False` keeps the decoys. The provenance log records the condition.
