@@ -6,7 +6,9 @@ computed columns (``ProForma_peptidoform``, ``ProForma_peptide``, ``ProForma_ion
 ``apb_Contaminant``), a column's ``roles`` say whether it holds the protein accessions or the
 quantity, and the columns msmu reads beyond those (``rt``, ``PEP``, ``q_value``, ``scan_num``,
 ``missed_cleavages``, ``score``, ``expmass``, ``calcmass``; ``log10_PEP`` for a PEP written as its
-log10) are declared under msmu's own names. Nothing here imports APB.
+log10) are declared under msmu's own names. The first documents are Sage's: ``results.sage.tsv``, a
+PSM table (one row per run and scan), and ``tmt.tsv``, its reporter-ion quantity per PSM and
+channel, which apb2 cannot model yet and so sits in a document of its own. Nothing here imports APB.
 """
 
 from __future__ import annotations
@@ -63,10 +65,14 @@ class LocalRule:
     exclude_rows: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
-LOCAL_RULES: Mapping[str, LocalRule] = {}
+LOCAL_RULES: Mapping[str, LocalRule] = {
+    "sage": LocalRule(software_name="Sage", documents=("sage/rules.json", "sage/tmt.json"), acquisition="dda"),
+}
 
-# Documents not meant for upstream as they are. Every other shipped document compiles under apb2.
-MSMU_ONLY_DOCUMENTS: frozenset[str] = frozenset()
+# Documents not meant for upstream as they are: a table of PSMs by isobaric channel needs an axis
+# apb2 does not have (its wide capture must be the ``sample``, and a level belongs to one table).
+# Every other shipped document compiles under apb2.
+MSMU_ONLY_DOCUMENTS: frozenset[str] = frozenset({"sage/tmt.json"})
 
 
 @lru_cache(maxsize=None)

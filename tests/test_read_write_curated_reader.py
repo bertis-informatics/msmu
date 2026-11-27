@@ -746,3 +746,37 @@ def test_apb_quantity_curation_reads_sage_lfq_at_the_peptide_level():
         "QExHF04026", "QExHF04028", "QExHF04036", "QExHF04038", "QExHF04046", "QExHF04048"
     ]
     assert quantity.missing_at_or_below == 0.0
+
+
+@requires_apb
+def test_read_search_result_equals_read_sage_lfq_on_the_sample():
+    import msmu as mm
+
+    reference = mm.read_sage(str(SAGE_LFQ_RESULTS), label="label_free", quantification_file=str(SAGE_LFQ_QUANTITY))
+    curated = mm.read_search_result(
+        str(SAGE_LFQ_RESULTS),
+        software="sage",
+        quantification_file=str(SAGE_LFQ_QUANTITY),
+        extra_columns=["semi_enzymatic"],
+    )
+
+    assert list(curated.mod) == ["psm", "peptide"]
+    for modality in ("psm", "peptide"):
+        assert list(curated[modality].obs_names) == list(reference[modality].obs_names), modality
+        assert list(curated[modality].var_names) == list(reference[modality].var_names), modality
+        assert np.allclose(
+            np.asarray(curated[modality].X, dtype=float), np.asarray(reference[modality].X, dtype=float), equal_nan=True
+        ), modality
+    assert set(curated["psm"].var.columns) == set(reference["psm"].var.columns)
+    for column in reference["psm"].var.columns:
+        _assert_same_values(reference["psm"].var[column], curated["psm"].var[column], column)
+    assert curated["psm"].uns["label"] == "label_free"
+    assert curated["psm"].uns["curation"]["quantity"]["source"] == "apb"
+
+    # The engine's peptide quantity is what to_peptide keeps, on both sides alike.
+    summarised_reference = mm.pp.to_peptide(reference)["peptide"]
+    summarised_curated = mm.pp.to_peptide(curated)["peptide"]
+    assert list(summarised_curated.var_names) == list(summarised_reference.var_names)
+    assert np.allclose(
+        np.asarray(summarised_curated.X, dtype=float), np.asarray(summarised_reference.X, dtype=float), equal_nan=True
+    )
