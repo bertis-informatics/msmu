@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from msmu._provenance import get_log
 import numpy as np
 import pandas as pd
@@ -6,11 +8,14 @@ from anndata import AnnData
 from mudata import MuData
 
 from msmu._preprocessing._infer_protein import (
+    _classify_peptide_type,
     _make_peptide_map,
     _make_protein_map,
     infer_protein,
 )
 from msmu._utils.protein import select_repr_protein, select_representative
+
+DIANN_TUTORIAL_REPORT = Path(__file__).resolve().parent.parent / "data" / "diann_dia" / "diann" / "report.parquet"
 
 
 def _make_peptide_mdata(*, modality: str = "peptide") -> MuData:
@@ -27,11 +32,15 @@ def _make_peptide_mdata(*, modality: str = "peptide") -> MuData:
     return MuData({modality: adata})
 
 
-def _make_target_and_decoy_peptide_mdata(peptides: list[str], proteins: list[str], decoy: list[int]) -> MuData:
+def _make_target_and_decoy_peptide_mdata(
+    peptides: list[str], proteins: list[str], decoy: list[int], engine_protein_groups: list[str] | None = None
+) -> MuData:
     var = pd.DataFrame(
         {"stripped_peptide": peptides, "proteins": proteins, "decoy": decoy},
         index=[f"f{position}" for position in range(len(peptides))],
     )
+    if engine_protein_groups is not None:
+        var["engine_protein_group"] = engine_protein_groups
     adata = AnnData(X=np.ones((2, len(peptides))), obs=pd.DataFrame(index=["s1", "s2"]), var=var)
     return MuData({"peptide": adata})
 
@@ -101,14 +110,104 @@ def test_make_protein_map_flags():
     assert bool(protein_map.loc[protein_map["initial_protein"] == "B", "subsetted"].iloc[0]) is True
 
 
-def test_infer_protein_supports_custom_modality_name():
+def test_infer_protein_honours_the_deprecated_modality_argument_with_a_warning():
     mdata = _make_peptide_mdata(modality="phospho_site")
 
-    out = infer_protein(mdata, modality="phospho_site")
+    with pytest.warns(DeprecationWarning, match="modality argument is deprecated"):
+        out = infer_protein(mdata, modality="phospho_site")
 
     assert out.mod["phospho_site"].var["protein_group"].tolist() == ["P1", "P2"]
     assert out.mod["phospho_site"].var["peptide_type"].tolist() == ["unique", "unique"]
     assert set(out.uns) >= {"peptide_map", "protein_map"}
+
+
+def test_infer_protein_warns_on_the_deprecated_column_arguments_and_reads_the_same_columns():
+    mdata = _make_peptide_mdata()
+
+    with pytest.warns(DeprecationWarning, match="protein_colname argument is deprecated"):
+        out = infer_protein(mdata, protein_colname="proteins", peptide_colname="stripped_peptide")
+
+    assert out.mod["peptide"].var["protein_group"].tolist() == infer_protein(mdata).mod["peptide"].var["protein_group"].tolist()
+
+
+def test_infer_protein_refuses_an_unknown_method():
+    with pytest.raises(ValueError, match="method should be 'parsimony' or 'engine'"):
+        infer_protein(_make_peptide_mdata(), method="razor")
+
+
+@pytest.mark.parametrize(
+    ("groups", "expected"),
+    [
+        # parsimony: the row of a peptide shared by two groups contains both groups
+        (["A,B", "C", "A,B;C"], ["unique", "unique", "shared"]),
+        # an engine's superset row next to the smaller group that explains its peptides
+        (["P1", "P1;P2"], ["unique", "shared"]),
+        (["P1;P2;P3;P4", "P1;P2", "P3;P4"], ["shared", "unique", "unique"]),
+        # groups that overlap without one containing the other
+        (["P1;P2", "P2;P3"], ["unique", "unique"]),
+    ],
+)
+def test_classify_peptide_type_marks_a_group_containing_another_group_as_shared(groups, expected):
+    assert _classify_peptide_type(pd.Series(groups)).tolist() == expected
+
+
+def test_infer_protein_engine_keeps_the_engine_groups_and_classifies_them():
+    mdata = _make_target_and_decoy_peptide_mdata(
+        peptides=["pep1", "pep2", "pep3", "dpep1"],
+        proteins=["P1;P9", "P1;P2", "P3;P4;P9", "decoy_P1"],  # not read: the engine's groups stand
+        decoy=[0, 0, 0, 1],
+        engine_protein_groups=["P1", "P1;P2", "P3;P4", "decoy_P1"],
+    )
+
+    out = infer_protein(mdata, method="engine")
+
+    var = out.mod["peptide"].var
+    assert var["protein_group"].tolist() == ["P1", "P1;P2", "P3;P4", "decoy_P1"]
+    assert var["peptide_type"].tolist() == ["unique", "shared", "unique", "unique"]
+    assert out.uns["peptide_map"].set_index("peptide")["protein_group"].to_dict() == {
+        "pep1": "P1",
+        "pep2": "P1;P2",
+        "pep3": "P3;P4",
+    }
+    # Every accession of a group with the group; one in several groups appears with each.
+    assert list(zip(out.uns["protein_map"]["initial_protein"], out.uns["protein_map"]["protein_group"])) == [
+        ("P1", "P1"),
+        ("P1", "P1;P2"),
+        ("P2", "P1;P2"),
+        ("P3", "P3;P4"),
+        ("P4", "P3;P4"),
+    ]
+
+
+def test_infer_protein_engine_classifies_decoy_groups_apart_from_the_targets():
+    # The decoy's group carries the target's accession, as DIA-NN reports it: it must not make pep1 shared.
+    mdata = _make_target_and_decoy_peptide_mdata(
+        peptides=["pep1", "dpep1"], proteins=["P1;P2", "P1"], decoy=[0, 1], engine_protein_groups=["P1;P2", "P1"]
+    )
+
+    var = infer_protein(mdata, method="engine").mod["peptide"].var
+
+    assert var["peptide_type"].tolist() == ["unique", "unique"]
+
+
+def test_infer_protein_engine_names_the_readers_when_the_column_is_missing():
+    with pytest.raises(ValueError, match="no 'engine_protein_group' column.*read_diann.*method='parsimony'"):
+        infer_protein(_make_peptide_mdata(), method="engine")
+
+
+def test_infer_protein_on_the_tutorial_report_keeps_the_parsimony_types_and_the_engine_groups():
+    import msmu as mm
+
+    mdata = mm.pp.to_peptide(mm.read_diann(identification_file=str(DIANN_TUTORIAL_REPORT)), calculate_q=False)
+
+    parsimony = mm.pp.infer_protein(mdata).mod["peptide"].var
+    # The rule reproduces the former ";" test on parsimony's own output.
+    former_rule = parsimony["protein_group"].map(lambda group: "shared" if ";" in str(group) else "unique")
+    assert parsimony["peptide_type"].tolist() == former_rule.tolist()
+
+    engine = mm.pp.infer_protein(mdata, method="engine").mod["peptide"].var
+    assert engine["protein_group"].tolist() == engine["engine_protein_group"].tolist()
+    assert set(engine["peptide_type"]) <= {"unique", "shared"}
 
 
 def test_infer_protein_logs_protein_inference_stats(caplog):
@@ -166,11 +265,11 @@ def test_infer_protein_refuses_a_decoy_group_named_like_a_target_group():
         infer_protein(mdata)
 
 
-def test_infer_protein_missing_modality_raises():
-    mdata = _make_peptide_mdata()
+def test_infer_protein_missing_peptide_modality_raises():
+    mdata = _make_peptide_mdata(modality="psm")
 
-    with pytest.raises(ValueError, match="Modality 'protein' not found"):
-        infer_protein(mdata, modality="protein")
+    with pytest.raises(ValueError, match="Modality 'peptide' not found"):
+        infer_protein(mdata)
 
 
 def test_infer_protein_missing_required_columns_raises():

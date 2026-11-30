@@ -1,5 +1,8 @@
-from collections import deque
-from typing import TypedDict
+import os
+import re
+import warnings
+from collections import defaultdict, deque
+from typing import Literal, TypedDict
 
 import mudata as md
 import numpy as np
@@ -17,6 +20,24 @@ logger = get_logger(__name__)
 # Group names an error message lists before stopping.
 MAX_LISTED_GROUP_NAMES = 5
 
+# The peptide-level input is the reader's own vocabulary: the modality `to_peptide` writes, its
+# stripped sequence, its accessions, and the engine's own protein group when the reader carried one.
+PEPTIDE_MODALITY = "peptide"
+PEPTIDE_COLUMN = "stripped_peptide"
+PROTEIN_COLUMN = "proteins"
+ENGINE_PROTEIN_GROUP_COLUMN = "engine_protein_group"
+
+InferenceMethod = Literal["parsimony", "engine"]
+
+# Accessions of a protein group string: parsimony joins the members of one group with "," and the
+# groups of a shared peptide with ";"; an engine's own string is split the same way, whatever its
+# separator means there.
+_GROUP_MEMBER_SEPARATORS = re.compile(r"[;,]")
+
+# A deprecation warning is attributed to the first frame outside msmu's own files, so it points at
+# the caller's line however many frames the provenance decorator puts in between.
+_MSMU_PACKAGE_DIRECTORY = os.path.join(os.path.dirname(os.path.dirname(__file__)), "")
+
 
 class Mapping(TypedDict):
     repr: dict[str, str]
@@ -26,39 +47,55 @@ class Mapping(TypedDict):
 @log_provenance
 def infer_protein(
     mdata: md.MuData,
-    modality: str = "peptide",
-    protein_colname: str = "proteins",
-    peptide_colname: str = "stripped_peptide",
+    method: InferenceMethod = "parsimony",
+    modality: str | None = None,
+    protein_colname: str | None = None,
+    peptide_colname: str | None = None,
 ) -> md.MuData:
     """
-    Infer protein group mappings and annotate peptides with uniqueness.
+    Assign each peptide a protein group and say whether it is unique to one group.
 
     Parameters:
         mdata: `MuData` object to update
-        modality: modality holding peptide-level data
-        protein_colname: column in `.var` with semicolon-delimited protein accessions
-        peptide_colname: column in `.var` with stripped peptide sequences
+        method: `"parsimony"` infers the groups from `.var["proteins"]` by parsimony (indistinguishable
+            proteins merged, subset and subsumable proteins collapsed). `"engine"` takes the groups the
+            search engine itself reported, `.var["engine_protein_group"]`, as they are.
+        modality: deprecated, the modality is `peptide`
+        protein_colname: deprecated, the accessions are `.var["proteins"]`
+        peptide_colname: deprecated, the sequences are `.var["stripped_peptide"]`
 
     Returns:
-        `MuData` object with updated protein mappings and peptide annotations
+        `MuData` object with `.var["protein_group"]` and `.var["peptide_type"]` on the peptide modality
 
     Notes:
+        A peptide is `unique` when no other protein group's members are a strict subset of its
+        group's members, `shared` otherwise: its peptides are then explained by a smaller group as
+        well. Both methods use this rule. Under parsimony a shared peptide's group lists the groups
+        it belongs to (`A,B;C`); an engine's group string is kept as the engine wrote it.
+
         Targets and decoys (`.var["decoy"] == 1`) are inferred apart, so a decoy peptide never joins
         a target group. `.uns["peptide_map"]` and `.uns["protein_map"]` describe the targets. A decoy
         group named like a target group raises `ValueError`, since `to_protein` would merge the two;
         msmu's readers prevent it by prefixing decoy accessions with `decoy_`.
     """
-    logger.info("Starting protein inference")
+    modality = _resolve_deprecated_argument("modality", modality, PEPTIDE_MODALITY)
+    protein_colname = _resolve_deprecated_argument("protein_colname", protein_colname, PROTEIN_COLUMN)
+    peptide_colname = _resolve_deprecated_argument("peptide_colname", peptide_colname, PEPTIDE_COLUMN)
+    if method not in ("parsimony", "engine"):
+        raise ValueError(f"method should be 'parsimony' or 'engine', got {method!r}.")
+    logger.info("Starting protein inference (%s)", method)
 
     mdata = copy_mudata(mdata)
     if modality not in mdata.mod:
         raise ValueError(f"Modality '{modality}' not found in MuData.")
     var = mdata.mod[modality].var
     _require_columns(var, columns=[peptide_colname, protein_colname], context=f"{modality}.var")
+    if method == "engine":
+        _require_engine_protein_group(var, modality)
 
     is_target_feature = _get_target_feature_mask(var)
     target_var = var.loc[is_target_feature]
-    peptide_map, protein_map = get_protein_mapping(target_var[peptide_colname], target_var[protein_colname])
+    peptide_map, protein_map = _group_mapping(method, target_var, peptide_colname, protein_colname)
     mdata.uns["peptide_map"] = peptide_map
     mdata.uns["protein_map"] = protein_map
     protein_groups = _map_peptides_to_groups(
@@ -66,10 +103,13 @@ def infer_protein(
         peptide_to_group=peptide_map.set_index("peptide")["protein_group"],
         context=f"{modality}.var['{peptide_colname}']",
     )
+    # Classified apart as well: a decoy group may carry a target's accessions (DIA-NN reports them
+    # so), and must not make the target's peptides look shared.
+    peptide_types = _classify_peptide_type(protein_groups)
 
     if not is_target_feature.all():
         decoy_var = var.loc[~is_target_feature]
-        decoy_peptide_map, _ = get_protein_mapping(decoy_var[peptide_colname], decoy_var[protein_colname])
+        decoy_peptide_map, _ = _group_mapping(method, decoy_var, peptide_colname, protein_colname)
         decoy_groups = _map_peptides_to_groups(
             peptides=decoy_var[peptide_colname],
             peptide_to_group=decoy_peptide_map.set_index("peptide")["protein_group"],
@@ -77,11 +117,75 @@ def infer_protein(
         )
         _require_distinct_decoy_group_names(protein_groups, decoy_groups, modality)
         protein_groups = pd.concat([protein_groups, decoy_groups]).reindex(var.index)
+        peptide_types = pd.concat([peptide_types, _classify_peptide_type(decoy_groups)]).reindex(var.index)
 
     var["protein_group"] = protein_groups
-    var["peptide_type"] = _classify_peptide_type(protein_groups)
+    var["peptide_type"] = peptide_types
 
     return mdata
+
+
+def _resolve_deprecated_argument(name: str, value: str | None, default: str) -> str:
+    """The argument's value for this release, with a warning when the caller still passes it."""
+    if value is None:
+        return default
+    warnings.warn(
+        f"infer_protein's {name} argument is deprecated and will be removed: the peptide modality and its "
+        f"'{PEPTIDE_COLUMN}' and '{PROTEIN_COLUMN}' columns are fixed.",
+        DeprecationWarning,
+        skip_file_prefixes=(_MSMU_PACKAGE_DIRECTORY,),
+    )
+    return value
+
+
+def _require_engine_protein_group(var: pd.DataFrame, modality: str) -> None:
+    if ENGINE_PROTEIN_GROUP_COLUMN in var.columns:
+        return
+    raise ValueError(
+        f"{modality}.var has no '{ENGINE_PROTEIN_GROUP_COLUMN}' column, so there is no engine protein group to "
+        "use. read_diann, read_maxquant, read_fragpipe and read_search_result write it for DIA-NN, MaxQuant and "
+        "FragPipe tables, and to_peptide carries it. Sage and DelPi report no protein groups: use "
+        "method='parsimony'."
+    )
+
+
+def _group_mapping(
+    method: InferenceMethod, var: pd.DataFrame, peptide_colname: str, protein_colname: str
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The peptide -> group and accession -> group tables of one set of rows (the targets or the decoys)."""
+    if method == "engine":
+        return get_engine_protein_mapping(var[peptide_colname], var[ENGINE_PROTEIN_GROUP_COLUMN])
+    return get_protein_mapping(var[peptide_colname], var[protein_colname])
+
+
+def get_engine_protein_mapping(peptides: pd.Series, engine_protein_groups: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Take the protein groups the search engine reported as they are.
+
+    Parameters:
+        peptides: peptide identifiers aligned to the groups
+        engine_protein_groups: the engine's protein group of each peptide
+
+    Returns:
+        peptide mapping information
+        protein mapping information: each accession of a group, with the group; an accession the
+        engine lists in several groups appears with each
+    """
+    peptide_map = (
+        pd.DataFrame({"peptide": peptides.to_numpy(), "protein_group": engine_protein_groups.to_numpy()})
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
+    groups = pd.Series(peptide_map["protein_group"].unique())
+    protein_map = (
+        pd.DataFrame({"initial_protein": groups.map(lambda group: _GROUP_MEMBER_SEPARATORS.split(str(group))), "protein_group": groups})
+        .explode("initial_protein")
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
+    logger.info("Engine protein groups: %d", len(groups))
+
+    return peptide_map, protein_map
 
 
 def _require_distinct_decoy_group_names(target_groups: pd.Series, decoy_groups: pd.Series, modality: str) -> None:
@@ -113,8 +217,28 @@ def _map_peptides_to_groups(
 
 
 def _classify_peptide_type(protein_groups: pd.Series) -> pd.Series:
-    """Classify peptides as unique/shared from their final group strings."""
-    return protein_groups.map(lambda group: "unique" if len(str(group).split(";")) == 1 else "shared")
+    """``unique`` for a group no other group's members are a strict subset of, ``shared`` otherwise.
+
+    A group whose members contain another group's members as a strict subset is explained by that
+    smaller group too, so its peptides are not unique evidence: parsimony's ``A,B;C`` next to ``A,B``
+    and ``C``, an engine's ``P1;P2`` next to ``P1``. The rule reads the group strings alone, so it
+    applies to parsimony's output and to an engine's groups alike. Groups that overlap without one
+    containing the other stay ``unique``.
+    """
+    group_strings = protein_groups.astype(str)
+    members_by_group = {group: frozenset(_GROUP_MEMBER_SEPARATORS.split(group)) for group in group_strings.unique()}
+    groups_by_member: dict[str, set[str]] = defaultdict(set)
+    for group, members in members_by_group.items():
+        for member in members:
+            groups_by_member[member].add(group)
+
+    def contains_another_group(group: str) -> bool:
+        members = members_by_group[group]
+        overlapping_groups = set().union(*(groups_by_member[member] for member in members)) - {group}
+        return any(members_by_group[other] < members for other in overlapping_groups)
+
+    type_by_group = {group: "shared" if contains_another_group(group) else "unique" for group in members_by_group}
+    return group_strings.map(type_by_group)
 
 
 def get_protein_mapping(
