@@ -58,6 +58,7 @@ class MaxQuantReader(SearchResultReader):
 
         self.used_feature_cols.extend(
             [
+                "engine_protein_group",
                 "rt",
                 "missed_cleavages",
                 "contaminant",
@@ -102,10 +103,14 @@ class MaxQuantReader(SearchResultReader):
         contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
         marked_contaminant = (pl.col("Potential contaminant") == "+").fill_null(False)
         accession_contaminant = proteins_expr.replace_strict(contaminant_map, default=0).cast(pl.Boolean).fill_null(False)
+        # MaxQuant's razor assignment, the protein its quantification credits, parsed like the accessions.
+        unique_razor = identification_df.select("Leading razor protein").to_series().unique().to_list()
+        razor_accession_map = {group: parse_uniprot_accession_group(group)[0] for group in unique_razor if group is not None}
         return identification_df.select(
             is_decoy.cast(pl.Int64).alias("decoy"),
             (marked_contaminant | accession_contaminant).cast(pl.Int64).alias("contaminant"),
             proteins_expr.replace_strict(accession_map, default=None).alias("proteins"),
+            pl.col("Leading razor protein").replace_strict(razor_accession_map, default=None).alias("engine_protein_group"),
             pl.col("Sequence"),  # -> stripped_peptide
             pl.col("Modified sequence"),  # -> peptide
             pl.col("Length"),  # -> peptide_length

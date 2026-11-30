@@ -597,12 +597,14 @@ def test_apb_curation_resolves_diann_columns_by_meaning():
     assert curation.run_column == "Run"
     assert curation.feature_id_column is None
     # APB computes its stripped sequence from the modified one, so there is no raw column to name:
-    # the reader strips the modified sequence itself. The vendor's protein group is not msmu's
-    # ``protein_group`` (that is ``infer_protein``'s output), so it is not mapped either.
+    # the reader strips the modified sequence itself. The vendor's protein group is a column of its
+    # own next to the accessions, so it is carried as ``engine_protein_group`` (never as msmu's
+    # ``protein_group``, which is ``infer_protein``'s output).
     assert curation.identification == {
         "peptide": "Modified.Sequence",
         "charge": "Precursor.Charge",
         "proteins": "Protein.Ids",
+        "engine_protein_group": "Protein.Group",
         "PEP": "PEP",
         "rt": "RT",
     }

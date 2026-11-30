@@ -34,6 +34,7 @@ def _write_maxquant_tmt_file(path, scan_numbers) -> None:
             "Potential contaminant": [None] * n_rows,
             "Proteins": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(n_rows)],
             "Leading proteins": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(n_rows)],
+            "Leading razor protein": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(n_rows)],
             "Sequence": [f"PEPTIDEK{i}" for i in range(n_rows)],
             "Modified sequence": [f"_PEPTIDEK{i}_" for i in range(n_rows)],
             "Length": [9] * n_rows,

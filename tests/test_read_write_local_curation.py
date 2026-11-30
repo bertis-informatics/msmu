@@ -61,6 +61,7 @@ def _maxquant_evidence(path: Path, *, channels: int = 0) -> Path:
             "Potential contaminant": [None, "+", None, None, None, None],
             "Proteins": [f"sp|P{10000 + i}|X{i}_HUMAN" if i != 3 else None for i in range(rows)],
             "Leading proteins": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(rows)],
+            "Leading razor protein": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(rows)],
             "Sequence": [f"PEPTIDEK{'ABCDEF'[i]}" for i in range(rows)],
             "Modified sequence": [f"_PEPTIDEK{'ABCDEF'[i]}_" for i in range(rows)],
             "Length": [9] * rows,
@@ -213,6 +214,8 @@ def test_read_search_result_equals_read_sage_on_the_sample():
         assert curated.uns[key] == reference.uns[key], key
     assert curated.uns["curation"]["source"] == "msmu"
     assert curated.uns["curation"]["columns"]["feature_id"] == "scannr"
+    # Sage infers no proteins: its accessions column carries both roles, so there is no engine group.
+    assert "engine_protein_group" not in curated.var.columns
 
 
 # --- the quantity table next to the identification: Sage's tmt.tsv -----------------------------------
@@ -329,6 +332,8 @@ def test_read_search_result_equals_read_maxquant_lfq(tmp_path):
     for column in reference_var.columns:
         _assert_same_values(reference_var[column], curated_var[column], column)
     assert curated_var["proteins"].tolist()[2] == "decoy_P10003"  # the decoy row took Leading proteins (coalesce)
+    # The razor protein is the engine's assignment, parsed and decoy-prefixed like the accessions.
+    assert curated_var["engine_protein_group"].tolist()[:3] == ["P10000", "P10001", "decoy_P10003"]
     assert curated_var["score"].tolist() == [100.0, 101.0, 103.0, 104.0, 105.0]
     # read_maxquant sums Intensity per peptide and run into a peptide modality; the curated read keeps
     # it per evidence row in psm, and the sums agree.
@@ -372,6 +377,7 @@ def test_read_search_result_equals_read_fragpipe_tmt(tmp_path):
         _assert_same_values(reference.var[column], curated.var[column], column)
     assert curated.var["peptide"].tolist()[1] == "PEPTIDEKB"  # empty Modified Peptide -> Peptide
     assert curated.var["proteins"].tolist()[0] == "P11111;P44444;P55555"  # Protein + Mapped Proteins
+    assert curated.var["engine_protein_group"].tolist()[0] == "P11111"  # the razor protein alone
     assert curated.var["rt"].tolist()[0] == 10.0  # seconds -> minutes
     assert np.allclose(_dense(curated.X), _dense(reference.X), equal_nan=True)
     assert curated.uns["label"] == "tmt"

@@ -19,6 +19,10 @@ from git tags via setuptools-scm.
   `combined_modified_peptide.tsv` into a `peptide` modality); TMT channels inside the table are
   read without it. The result equals the engine-specific readers' on the DIA-NN tutorial report,
   the Sage samples and MaxQuant, FragPipe and DelPi tables.
+- **Readers carry the engine's own protein group as `engine_protein_group`** when the engine
+  reports one next to the accessions (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`,
+  FragPipe `Protein`; a rule document's `protein_assignment` column), parsed like `proteins`.
+  `to_peptide` carries it to the peptide modality.
 - **`mm.pp.filter` filters in one call.** It evaluates one condition on `.var`, `.obs`, a
   `.varm` or `.obsm` table, or a layer (per cell, `on="layers"`) and removes what fails it;
   `include_decoy=False` keeps the decoys. The provenance log records the condition.

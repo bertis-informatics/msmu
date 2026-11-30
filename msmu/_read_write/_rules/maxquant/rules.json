@@ -57,11 +57,13 @@
               {"name": "Proteins_reported", "source": "Proteins"},
               {"name": "Leading_proteins", "source": "Leading Proteins", "version": "^1\\.5\\.[0-2](\\.|$)"},
               {"name": "Leading_proteins", "source": "Leading proteins", "version": "^(1\\.5\\.([3-9]|\\d{2,})|1\\.6|2\\.)"},
+              {"name": "Leading_razor_protein", "source": "Leading Razor Protein", "version": "^1\\.5\\.[0-2](\\.|$)", "roles": ["protein_assignment"]},
+              {"name": "Leading_razor_protein", "source": "Leading razor protein", "version": "^(1\\.5\\.([3-9]|\\d{2,})|1\\.6|2\\.)", "roles": ["protein_assignment"]},
               {
                 "name": "Proteins",
                 "inputs": ["Proteins_reported", "Leading_proteins"],
                 "how": "coalesce",
-                "roles": ["fasta_accessions", "protein_assignment"]
+                "roles": ["fasta_accessions"]
               },
               {
                 "name": "ProForma_peptidoform",

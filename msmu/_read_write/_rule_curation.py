@@ -448,6 +448,17 @@ def _identification_columns(resolver: _Resolver) -> tuple[dict[str, str], dict[s
         proteins_combine = resolver.combine_for(*protein_lookups)
         if proteins_combine is not None:
             combined["proteins"] = proteins_combine
+    # The engine's own protein group (``protein_assignment``) is carried when it is a column of its
+    # own next to the accessions (DIA-NN's ``Protein.Group`` beside ``Protein.Ids``, a razor protein
+    # beside the mapped ones). The same column under both roles is an engine without inference.
+    engine_group_lookup = (CATALOG_SET_APB, "protein_assignment", "var")
+    engine_protein_group = resolver.raw_for(*engine_group_lookup)
+    proteins_declared = next((resolver.names.name_for(*lookup) for lookup in protein_lookups if resolver.raw_for(*lookup)), None)
+    if engine_protein_group is not None and resolver.names.name_for(*engine_group_lookup) != proteins_declared:
+        identification["engine_protein_group"] = engine_protein_group
+        engine_group_combine = resolver.combine_for(engine_group_lookup)
+        if engine_group_combine is not None:
+            combined["engine_protein_group"] = engine_group_combine
     posterior_error = resolver.first_raw_for(
         (CATALOG_SET_CONFIDENCE, "pep", "layers"), (CATALOG_SET_CONFIDENCE, "pep", "var")
     )

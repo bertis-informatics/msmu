@@ -12,6 +12,7 @@ def test_diann_make_needed_columns_sets_decoy_and_lengths():
     df = pd.DataFrame(
         {
             "Protein.Ids": ["sp|P1|P1_HUMAN"],
+            "Protein.Group": ["sp|P1|P1_HUMAN"],
             "Stripped.Sequence": ["ACDK"],
             "Modified.Sequence": ["ACDK"],
             "Run": ["sample.raw"],
@@ -187,6 +188,7 @@ def test_maxquant_make_needed_columns_for_identification():
             "Potential contaminant": ["", "+"],
             "Proteins": ["P1", "CON__P2"],
             "Leading proteins": ["REV__P3", "P4"],
+            "Leading razor protein": ["REV__P3", "P4"],
             "Sequence": ["AA", "BB"],
             "Modified sequence": ["_AA_", "_BB_"],
             "Length": [2, 2],

@@ -53,9 +53,10 @@ _INNERMOST_TAG = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 # The optional members of the shared ``.var`` vocabulary (``VAR_COLUMNS_IN_ORDER``): present only when the
 # curation names a source for them. APB's catalog has terms for ``rt``, ``PEP`` and the q-value; the
 # PSM-level columns (``scan_num``, ``missed_cleavages``, ``score``, ``expmass``, ``calcmass``) come from a
-# rule document that declares them.
+# rule document that declares them; ``engine_protein_group`` from one whose ``protein_assignment``
+# is a column of its own next to the accessions.
 OPTIONAL_VAR_COLUMNS: frozenset[str] = frozenset(
-    {"scan_num", "missed_cleavages", "expmass", "calcmass", "rt", "PEP", "score", "q_value"}
+    {"engine_protein_group", "scan_num", "missed_cleavages", "expmass", "calcmass", "rt", "PEP", "score", "q_value"}
 )
 # A text scan column is one of two shapes, found once from its values. An mzML native id
 # ("controllerType=0 controllerNumber=1 scan=30069", as Sage copies it) is reduced to its scan
@@ -499,7 +500,15 @@ class CuratedLongReader(SearchResultReader):
         if self.contaminant_marking is not None:
             marked = self._marked(self.contaminant_marking, identification_df)
             contaminant = (contaminant.cast(pl.Boolean) | marked).cast(pl.Int64)
-        return [proteins, contaminant.alias("contaminant")]
+        expressions = [proteins, contaminant.alias("contaminant")]
+        if "engine_protein_group" in mapping:
+            group_source = self._identification_source("engine_protein_group")
+            unique_groups = identification_df.select(group_source.alias("group")).unique().to_series().to_list()
+            group_accession_map = {
+                value: parse_uniprot_accession_group(value)[0] for value in unique_groups if value is not None
+            }
+            expressions.append(group_source.replace_strict(group_accession_map, default=None).alias("engine_protein_group"))
+        return expressions
 
     def _scalar_expressions(self) -> list[pl.Expr]:
         """``charge``, then each optional column the curation maps and the q-value, when the table provides it."""
@@ -510,8 +519,8 @@ class CuratedLongReader(SearchResultReader):
         else:
             expressions.append(pl.lit(None, dtype=pl.Int64).alias("charge"))
         for msmu_column in VAR_COLUMNS_IN_ORDER:
-            if msmu_column not in OPTIONAL_VAR_COLUMNS:
-                continue
+            if msmu_column not in OPTIONAL_VAR_COLUMNS or msmu_column == "engine_protein_group":
+                continue  # the engine's group is parsed with the accessions (_protein_expressions)
             if msmu_column == "scan_num" and "scan_num" in mapping:
                 expressions.append(self._scan_number_expression(mapping["scan_num"]).alias("scan_num"))
             elif msmu_column == "PEP" and "PEP" not in mapping and LOG10_PEP in mapping:

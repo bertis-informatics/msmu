@@ -40,6 +40,7 @@ logger = get_logger(__name__)
 # engine's own, carried with ``extra_columns``) follows them.
 VAR_COLUMNS_IN_ORDER: tuple[str, ...] = (
     "proteins",
+    "engine_protein_group",
     "peptide",
     "stripped_peptide",
     "filename",
@@ -400,9 +401,13 @@ class SearchResultReader:
         norm_identification_df[DECOY_COLUMN] = is_decoy.astype(int)
         # The decoy column decides the name: an engine that does not tag decoy entries, such as
         # DIA-NN, would otherwise give a decoy the accession of its target.
-        norm_identification_df.loc[is_decoy, "proteins"] = norm_identification_df.loc[is_decoy, "proteins"].map(
-            add_decoy_prefix, na_action="ignore"
-        )
+        accession_columns = ["proteins"]
+        if "engine_protein_group" in norm_identification_df.columns:
+            accession_columns.append("engine_protein_group")
+        for column in accession_columns:
+            norm_identification_df.loc[is_decoy, column] = norm_identification_df.loc[is_decoy, column].map(
+                add_decoy_prefix, na_action="ignore"
+            )
 
         return norm_identification_df
 

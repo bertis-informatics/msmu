@@ -41,6 +41,7 @@ class DiannReader(SearchResultReader):
 
         self.used_feature_cols.extend(
             [
+                "engine_protein_group",
                 "rt",
                 "decoy",
                 "contaminant",
@@ -61,7 +62,6 @@ class DiannReader(SearchResultReader):
             q_value_prefix = "Global"
 
         rename_dict = {
-            "Protein.Group": "protein_group",
             "Modified.Sequence": "peptide",
             "Stripped.Sequence": "stripped_peptide",
             "Run": "filename",
@@ -132,8 +132,12 @@ class DiannReader(SearchResultReader):
         parsed_by_group = {value: parse_uniprot_accession_group(value) for value in uniq}
         accession_map = {group: accession for group, (accession, _) in parsed_by_group.items()}
         contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
+        # DIA-NN's own protein group, parsed to the same accession form as the accessions.
+        unique_groups = identification_df.select("Protein.Group").unique().to_series().to_list()
+        group_accession_map = {value: parse_uniprot_accession_group(value)[0] for value in unique_groups}
         exprs = [
             pl.col("Protein.Ids").replace_strict(accession_map).alias("proteins"),
+            pl.col("Protein.Group").replace_strict(group_accession_map).alias("engine_protein_group"),
             pl.col("Protein.Ids").replace_strict(contaminant_map).cast(pl.Int64).alias("contaminant"),
             (
                 pl.col("Stripped.Sequence").str.count_matches("[KR]")

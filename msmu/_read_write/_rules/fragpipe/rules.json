@@ -56,7 +56,7 @@
               {"name": "Assigned_Modifications", "source": "Assigned Modifications"},
               {"name": "Observed_Modifications", "source": "Observed Modifications"},
               {"name": "Is_Unique", "source": "Is Unique"},
-              {"name": "Protein", "source": "Protein", "required": true},
+              {"name": "Protein", "source": "Protein", "required": true, "roles": ["protein_assignment"]},
               {"name": "Protein_ID", "source": "Protein ID"},
               {"name": "Entry_Name", "source": "Entry Name"},
               {"name": "Gene", "source": "Gene"},
@@ -68,7 +68,7 @@
                 "inputs": ["Protein", "Mapped_Proteins"],
                 "how": "join_nonempty",
                 "separator": ";",
-                "roles": ["fasta_accessions", "protein_assignment"]
+                "roles": ["fasta_accessions"]
               },
               {"name": "peptidoform", "inputs": ["Modified_Peptide", "Peptide"], "how": "coalesce"},
               {

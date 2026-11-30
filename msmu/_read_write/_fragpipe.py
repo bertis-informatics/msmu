@@ -100,6 +100,7 @@ class FragPipeReader(SearchResultReader):
 
         self.used_feature_cols.extend(
             [
+                "engine_protein_group",
                 "rt",
                 "calcmass",
                 "expmass",
@@ -152,10 +153,14 @@ class FragPipeReader(SearchResultReader):
         parsed_by_group = {group: parse_uniprot_accession_group(group) for group in uniq if group is not None}
         accession_map = {group: accession for group, (accession, _) in parsed_by_group.items()}
         contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
+        # FragPipe's razor protein, the one its quantification credits, parsed like the accessions.
+        unique_razor = identification_df.select("Protein").to_series().unique().to_list()
+        razor_accession_map = {group: parse_uniprot_accession_group(group)[0] for group in unique_razor if group is not None}
         out = identification_df.select(
             pl.col("Spectrum").str.split(".").list.get(0).alias("filename"),
             pl.col("Spectrum").str.split(".").list.get(1).cast(pl.Int64).alias("scan_num"),
             proteins_expr.replace_strict(accession_map, default=None).alias("proteins"),
+            pl.col("Protein").replace_strict(razor_accession_map, default=None).alias("engine_protein_group"),
             proteins_expr.replace_strict(contaminant_map, default=0).cast(pl.Int64).alias("contaminant"),
             # Read the tag off the unparsed column: the parser removes it from the accession.
             proteins_expr.str.contains(FRAGPIPE_DECOY_TAG, literal=True).cast(pl.Int64).alias("decoy"),
