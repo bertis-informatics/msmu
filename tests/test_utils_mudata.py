@@ -299,3 +299,15 @@ def test_replaced_modality_round_trips_through_h5mu(mdata: md.MuData, tmp_path) 
 
     assert reread["psm"].shape == (4, 2)
     assert _global_bookkeeping(reread) == _global_bookkeeping(replaced)
+
+
+def test_reindex_obs_warns_that_it_is_deprecated_at_the_callers_line():
+    obs = pd.DataFrame({"sample": ["A", "B"]}, index=["run1", "run2"])
+    mdata = md.MuData({"psm": ad.AnnData(X=np.ones((2, 1)), obs=obs.copy())})
+    mdata.obs["sample"] = ["A", "B"]
+
+    with pytest.warns(DeprecationWarning, match="reindex_obs is deprecated; use the set_index argument") as recorded:
+        mm.utils.reindex_obs(mdata, column="sample")
+
+    # Python shows a DeprecationWarning by default only when it points at the caller's own code.
+    assert [warning.filename for warning in recorded if "reindex_obs" in str(warning.message)] == [__file__]
