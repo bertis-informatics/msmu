@@ -519,6 +519,15 @@ def test_apply_sdrf_set_index_relabels_obsm_frames_such_as_an_obs_filter():
     out.copy()  # raised "value.index does not match parent's obs names" before the fix
 
 
+def test_apply_sdrf_set_index_keeps_earlier_global_obs_columns_on_their_samples():
+    mdata = mm.pp.add_meta(_tmt_mdata_with_sdrf(), pd.DataFrame({"batch": ["B1", "B2"]}, index=["TMT126", "TMT127"]))
+
+    out = mm.pp.apply_sdrf_to_obs(mdata, set_index="source name")
+
+    assert out.obs_names.tolist() == ["t0h", "t1h"]
+    assert out.obs["batch"].tolist() == ["B1", "B2"]
+
+
 def test_apply_sdrf_named_nonfunctional_column_raises():
     with pytest.raises(ValueError, match="not a function"):
         mm.pp.apply_sdrf_to_obs(_tmt_mdata_with_sdrf(), columns="comment[fraction identifier]")

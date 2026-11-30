@@ -37,6 +37,7 @@ def add_meta(
     metadata_on: str | Sequence[str] | None = None,
     match_columns: str | Sequence[str] | None = None,
     obs_columns: str | Sequence[str] | None = None,
+    set_index: str | None = None,
     validate_sdrf: bool = True,
     skip_ontology: bool = True,
 ) -> MuData:
@@ -49,6 +50,8 @@ def add_meta(
         metadata_on: Metadata join column; `None` uses its index. A sequence must contain exactly one key.
         match_columns: Alias of `metadata_on`; cannot be supplied together with it.
         obs_columns: Join column in each modality `.obs`; `None` uses each observation index. A sequence must contain exactly one key.
+        set_index: After joining, replace ``.obs.index`` with this column's values (a metadata or `.obs` column).
+            Must be filled and unique across `.obs`. Default `None` keeps the index.
         validate_sdrf: Validate SDRF input when using SDRF format.
         skip_ontology: Skip ontology checks during SDRF validation.
 
@@ -86,6 +89,8 @@ def add_meta(
         metadata_key=metadata_key,
         obs_key=obs_key,
     )
+    if set_index is not None:
+        _set_obs_names_from_column(out, set_index)
     return out
 
 
@@ -250,14 +255,11 @@ def apply_sdrf_to_obs(
             sdrf,
             match_key=match_key,
             requested_columns=requested_columns,
-            set_index=set_index,
             modality=str(mod_name),
             exclude=composite_parts,
         ):
             if column not in projected_columns:
                 projected_columns.append(column)
-        if set_index is not None:
-            _relabel_obsm_frames(adata)
     refresh_global_obs(out)
     # update_obs() syncs obs *names* across modalities but not obs *columns*, so merge the projected
     # columns onto the MuData-level obs too (consumers like correct_batch_effect read mdata.obs).
@@ -273,24 +275,31 @@ def apply_sdrf_to_obs(
             "(obs are channels but the SDRF spans channel x set -> split_tmt first), or the `on` key "
             "/ SDRF columns not lining up. Inspect obs vs uns['sdrf'] and decide."
         )
+    if set_index is not None:
+        _set_obs_names_from_column(out, set_index)
     return out
 
 
-def _relabel_obsm_frames(adata) -> None:
-    """Carry an obs rename into the DataFrames in obsm, which keep their own copy of the labels.
+def _set_obs_names_from_column(mdata: MuData, column: str) -> None:
+    """Rename the observations of every modality to the values of its `.obs` ``column``, in place.
 
-    ``set_index`` replaces ``obs.index`` in place, and AnnData does not propagate that to obsm. The obs
-    filter [`add_filter`][msmu.pp.add_filter] records in ``obsm["filter"]`` then keeps the old labels, and the next copy of
-    the modality fails on the mismatch. That is the ordinary TMT order -- blank channels are filtered
-    out first, since they have no sample name to index by -- so the rename has to take obsm along.
-    obsm is aligned to obs by position: only the labels move.
+    Setting ``obs_names`` relabels the DataFrames in obsm too (the obs filter in ``obsm["filter"]``,
+    PCA scores), which keep their own copy of the labels. The global `.obs` takes the same new names
+    before it is rebuilt, so its columns stay on their samples.
     """
-    for key in list(adata.obsm.keys()):
-        value = adata.obsm[key]
-        if isinstance(value, pd.DataFrame) and len(value) == adata.n_obs:
-            relabelled = value.copy()
-            relabelled.index = adata.obs_names
-            adata.obsm[key] = relabelled
+    new_name_by_old_name: dict[str, str] = {}
+    for mod_name, adata in mdata.mod.items():
+        if column not in adata.obs.columns:
+            raise ValueError(f"set_index '{column}' is not a column of {mod_name}.obs.")
+        new_obs_names = pd.Index(adata.obs[column])
+        if new_obs_names.isna().any():
+            raise ValueError(f"set_index '{column}' has unmatched (NaN) values in {mod_name}.obs; cannot index.")
+        if new_obs_names.has_duplicates:
+            raise ValueError(f"set_index '{column}' is not unique across {mod_name}.obs; cannot index.")
+        new_name_by_old_name.update(zip(adata.obs_names, new_obs_names))
+        adata.obs_names = new_obs_names.rename(None)
+    mdata.obs.index = mdata.obs.index.map(new_name_by_old_name)
+    refresh_global_obs(mdata)
 
 
 def _default_sdrf_match_key(adata) -> str:
@@ -377,7 +386,6 @@ def _project_sdrf_onto_obs(
     *,
     match_key: str,
     requested_columns: list[str] | None,
-    set_index: str | None,
     modality: str,
     exclude: Sequence[str] = (),
 ) -> list[str]:
@@ -417,9 +425,6 @@ def _project_sdrf_onto_obs(
     for column, key_to_value in projectable.items():
         obs[column] = obs_keys.map(key_to_value)
 
-    if set_index is not None:
-        _apply_sdrf_set_index(obs, projectable, set_index, modality=modality)
-
     return list(projectable.keys())
 
 
@@ -442,26 +447,6 @@ def _resolve_projectable_columns(
         else:
             skipped.append(column)
     return projectable, skipped
-
-
-def _apply_sdrf_set_index(
-    obs: pd.DataFrame, projectable: dict[str, pd.Series], set_index: str, *, modality: str
-) -> None:
-    if set_index in projectable:
-        new_index = pd.Index(obs.index).map(projectable[set_index])
-    elif set_index in obs.columns:
-        new_index = pd.Index(obs[set_index])
-    else:
-        raise ValueError(
-            f"set_index '{set_index}' is neither a projectable SDRF column nor an obs column (modality '{modality}')."
-        )
-
-    new_index = pd.Index(new_index)
-    if new_index.isna().any():
-        raise ValueError(f"set_index '{set_index}' has unmatched (NaN) values in {modality}.obs; cannot index.")
-    if new_index.has_duplicates:
-        raise ValueError(f"set_index '{set_index}' is not unique across {modality}.obs; cannot index.")
-    obs.index = new_index.rename(None)
 
 
 def _resolve_meta_format(

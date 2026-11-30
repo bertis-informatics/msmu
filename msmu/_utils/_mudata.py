@@ -12,6 +12,8 @@ These helpers read mudata's private attributes, so mudata is pinned to a minor i
 """
 
 import copy as copy_module
+import os
+import warnings
 from collections.abc import MutableMapping
 from hashlib import sha1
 from typing import Any, TypeAlias, cast
@@ -28,6 +30,8 @@ from .._core._provenance import log_provenance
 from ..logging_utils import get_logger
 
 MutableMuDataMod: TypeAlias = MutableMapping[str, ad.AnnData | md.MuData]
+# A deprecation warning skips the frames in msmu (log_provenance wraps the call) to point at the caller.
+_MSMU_PACKAGE_DIRECTORY = os.path.join(os.path.dirname(os.path.dirname(__file__)), "")
 
 # dtype mudata gives obsmap/varmap: 0 marks "not in this modality", 1.. the position in the modality.
 MODALITY_MAP_DTYPE = np.uint32
@@ -270,6 +274,7 @@ def reindex_obs(
 
     Notes:
         Missing columns raise `KeyError`. Use identifiers consistent across modalities; the input is unchanged.
+        Calling this function emits `DeprecationWarning`.
 
     Examples:
         ```python
@@ -277,6 +282,12 @@ def reindex_obs(
         renamed = mm.utils.reindex_obs(mdata, column="sample")
         ```
     """
+    warnings.warn(
+        "reindex_obs is deprecated; use the set_index argument of msmu.pp.add_meta or "
+        "msmu.pp.apply_sdrf_to_obs instead.",
+        DeprecationWarning,
+        skip_file_prefixes=(_MSMU_PACKAGE_DIRECTORY,),
+    )
     mdata = copy_mudata(mdata)
     if column not in mdata.obs.columns:
         msg = f"Column '{column}' not found in mdata.obs."

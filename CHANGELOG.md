@@ -16,11 +16,15 @@ from git tags via setuptools-scm.
   `q_value` and `PEP` layers, when there is no `psm`.
 - **QC plots can show the decoys.** `plot_id`, `plot_intensity`, `plot_missingness` and `plot_var`
   take `include_decoy=True` to draw them in grey next to the targets.
+- **`add_meta` can name the samples.** `set_index` replaces `.obs.index` with a column of the
+  table or of `.obs`, as in `apply_sdrf_to_obs`.
 
 ### Changed
 
 - **`mm.pp.add_filter` and `mm.pp.apply_filter` are deprecated.** Both emit a
   `DeprecationWarning` and otherwise behave as before; use `mm.pp.filter`.
+- **`mm.utils.reindex_obs` is deprecated.** It emits a `DeprecationWarning`; use `set_index` of
+  `add_meta` or `apply_sdrf_to_obs`.
 - **Decoys are `.var` rows next to the targets.** Readers keep them in `.var` (`decoy == 1`)
   instead of `.uns["decoy"]`, so filters and rollups treat them like targets. `.uns["decoy"]` in
   older files is no longer read.
@@ -44,6 +48,8 @@ from git tags via setuptools-scm.
 
 ### Fixed
 
+- **`apply_sdrf_to_obs(set_index=...)` keeps the other `mdata.obs` columns.** Columns attached
+  earlier, for example by `add_meta`, became missing in `mdata.obs` after the rename.
 - **`compute_precursor_isolation_purity` keeps every mzML file name.** The extension was removed
   with `str.strip`, which also cut leading or trailing `m`, `z`, `M` and `L` letters, so files
   such as `MSK_run01.mzML` got no purity at all.
