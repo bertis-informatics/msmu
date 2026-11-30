@@ -124,7 +124,7 @@ with source_scope():
     event = {'id': '3f587fc9-1947-4b77-a575-02fd01209405', 'function': 'to_protein', 'function_path': 'msmu._preprocessing._summarise.to_protein', 'outputs': [{'id': 'bb33a839-519f-4dfd-b550-684aab462de5', 'role': 'return', 'type': 'MuData', 'hash': {'status': 'completed', 'algorithm': 'sha256', 'value': 'b9c82a26677c7dd666568d7e946ccc78d2bd2fd24a6b637b2894718b6e6c6c39', 'normalization': 'msmu-v1'}}]}
     previous_head = [mm.pv.get_log(mdata)["head"]]
     _check_digest(mm.pv.compute_hash(mdata), {'id': '56bb3328-a98d-4f82-beeb-f825c2a35a72', 'role': 'arguments/mdata', 'type': 'MuData', 'hash': {'status': 'completed', 'algorithm': 'sha256', 'value': '51cc665c60b28f0df1f156117f7548ee27a922bf76d6d12d659d760230cc0130', 'normalization': 'msmu-v1'}, 'source_event': 'ea312295-93fe-4d87-984e-7ccf37b02fcb'}, event)
-    mdata = mm.pp.to_protein(mdata=mdata, layer=None, agg_method='median_polish', top_n=None, rank_method='median_intensity', calculate_q=True, _shared_peptide='discard')
+    mdata = mm.pp.to_protein(mdata=mdata, layer=None, agg_method='median_polish', top_n=None, rank_method='median_intensity', calculate_q=True, shared_peptide='discard')
     _verify_output(mdata, event, previous_head)
 
 # mm.pp.add_filter

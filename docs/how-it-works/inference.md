@@ -76,7 +76,8 @@ A `MuData` with:
   of one group (`A,B`) and `;` separates the groups a shared peptide belongs to (`A,B;C`); under
   `method="engine"` it is the engine's own string.
 - `mdata["peptide"].var["peptide_type"]`: `unique` or `shared`, by the rule above.
-  [`to_protein`](../reference/pp/to_protein.md) uses the unique peptides.
+  [`to_protein`](../reference/pp/to_protein.md) rolls up the unique peptides by default, every
+  group with `shared_peptide="keep"`.
 - Decoy peptides get both from their own inference.
 
 Output `MuData` also contains the target mapping inside `.uns`

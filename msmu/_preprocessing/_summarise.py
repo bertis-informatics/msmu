@@ -268,9 +268,9 @@ def to_protein(
     top_n: int | None = None,
     rank_method: Literal["median_intensity", "total_intensity", "max_intensity", "mean_intensity"] = "median_intensity",
     calculate_q: bool = True,
-    _shared_peptide: Literal["discard"] = "discard",
+    shared_peptide: Literal["discard", "keep"] = "discard",
 ) -> md.MuData:
-    """Summarize peptide-level data to protein-level data. By default, uses every `unique` peptide (`_shared_peptide` = `"discard"`) per `protein_group` for quantification aggregation with median; `top_n` with `rank_method` restricts the rollup to the top-ranked peptides.
+    """Summarize peptide-level data to protein-level data. By default, uses every `unique` peptide (`shared_peptide="discard"`) per `protein_group` for quantification aggregation with median; `top_n` with `rank_method` restricts the rollup to the top-ranked peptides.
 
     Parameters:
         mdata: `MuData` object containing Peptide-level data.
@@ -279,18 +279,21 @@ def to_protein(
         top_n: Number of top peptides to consider for summarization. If `None`, all peptides are used. Defaults to `None`.
         rank_method: Method to rank features when selecting `top_n`. Defaults to `"median_intensity"`.
         calculate_q: Whether to calculate q-values. Defaults to `True`.
-        _shared_peptide: How to handle shared peptides. Currently only `"discard"` is implemented. Defaults to `"discard"`.
+        shared_peptide: `"discard"` rolls up the `unique` peptides only, so every protein row is a group with evidence of its own. `"keep"` rolls up every `protein_group`, the shared peptides as rows of their own named by their group string (parsimony's `A,B;C`, an engine's `P1;P2`). Both carry `peptide_type` into the protein `.var`, so a `"keep"` result can still be reduced to the unique rows with [`filter`][msmu.pp.filter]. Defaults to `"discard"`.
 
     Returns:
-        `MuData` object containing protein-level data.
+        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`.
+
+    Notes:
+        q-values are estimated over the rows this call returns. [`adjust_ptm_by_protein`][msmu.pp.adjust_ptm_by_protein] and `select_repr_protein` expect rows of unique peptides, so filter a `"keep"` result before them.
     """
+    if shared_peptide not in ("discard", "keep"):
+        raise ValueError(f"shared_peptide should be 'discard' or 'keep', got {shared_peptide!r}.")
     original_mdata = copy_mudata(mdata)
 
     _protein_col: str = "protein_group"
 
-    # Handle shared peptides
-    # use unique peptides only
-    if _shared_peptide == "discard":
+    if shared_peptide == "discard":
         mdata = filter_modality(
             mdata=original_mdata,
             modality="peptide",

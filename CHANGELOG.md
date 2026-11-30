@@ -26,6 +26,10 @@ from git tags via setuptools-scm.
 - **`mm.pp.infer_protein(method="engine")` uses the engine's protein groups as they are.**
   `engine_protein_group` becomes `protein_group` with no accession removed and no groups merged,
   the route for a DIA-NN report without decoys. The default, `method="parsimony"`, is unchanged.
+- **`mm.pp.to_protein(shared_peptide="keep")` rolls up every protein group.** The shared peptides
+  become rows of their own, named by their group string; the default, `"discard"`, rolls up the
+  unique peptides as before. The protein `.var` now carries `peptide_type` either way, so a kept
+  result is reduced to the unique rows with `mm.pp.filter`.
 - **`mm.pp.filter` filters in one call.** It evaluates one condition on `.var`, `.obs`, a
   `.varm` or `.obsm` table, or a layer (per cell, `on="layers"`) and removes what fails it;
   `include_decoy=False` keeps the decoys. The provenance log records the condition.
