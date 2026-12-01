@@ -118,6 +118,11 @@ def read_search_result(
         quantity = local_quantity_curation(software, quantification_df_.columns, version=version)
         if quantity is None:
             quantity = apb_quantity_curation(software, quantification_df_.columns, version=version)
+        if not quantity.feature_key:
+            raise ValueError(
+                f"{quantity.rule_path} reads the quantity from columns of the identification table itself; "
+                "leave quantification_file out"
+            )
         logger.info("Quantity table read with rule %s at level %s", quantity.rule_path, quantity.level)
     else:
         # Reporter-ion channels inside the identification table (MaxQuant, FragPipe) come from a

@@ -21,6 +21,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import Any
 
+from ..logging_utils import get_logger
 from ._curation import Acquisition, ColumnCuration, QuantityCuration, software_slug
 from ._rule_curation import (
     CATALOG_SET_ABUNDANCE,
@@ -49,6 +50,8 @@ FIXED_COLUMN_NAME_BY_KEY: Mapping[str, str] = {
     "decoy": "apb_Decoy",
     "contaminant": "apb_Contaminant",
 }
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -174,9 +177,13 @@ def local_curation(software: str, header: Sequence[str], *, version: str | None 
         declaration = _RuleDeclaration.from_mapping(
             document_path, flatten_level(document, table, level), level_source_prefix(document, level)
         )
-        if any(source not in header_set for source in declaration.required_sources()):
+        missing = [source for source in declaration.required_sources() if source not in header_set]
+        if missing:
+            logger.warning("msmu's %s rule %s does not fit this table: it has no %s", rule.software_name, document_path, missing)
             continue
-        if any(column in header_set for column in declaration.forbidden_columns):
+        forbidden = [column for column in declaration.forbidden_columns if column in header_set]
+        if forbidden:
+            logger.warning("msmu's %s rule %s does not fit this table: it has %s", rule.software_name, document_path, forbidden)
             continue
 
         resolver = _Resolver(

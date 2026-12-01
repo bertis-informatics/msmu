@@ -226,6 +226,8 @@ class SearchResultReader:
         self.search_settings: SearchResultSettings
         # Vendor columns to carry into .var under their own names, beyond the ones the reader
         # writes; validated against the table's header when it is read (raw name -> .var name).
+        if isinstance(extra_columns, str):
+            raise TypeError("extra_columns takes a list of column names, not one name")
         self._extra_columns: tuple[str, ...] = tuple(dict.fromkeys(extra_columns or ()))
         self._extra_column_names: dict[str, str] = {}
 
@@ -257,8 +259,9 @@ class SearchResultReader:
 
     def _extra_column_names_for(self, header: frozenset[str]) -> dict[str, str]:
         """Raw column -> the ``.var`` name an extra column is carried under; refuses a column the
-        table does not have and a name the reader already writes."""
-        reserved_names = set(self.used_feature_cols)
+        table does not have, a name the reader writes (``decoy`` is written last), and two columns
+        that would be carried under one name."""
+        reserved_names = set(self.used_feature_cols) | {DECOY_COLUMN}
         carried: dict[str, str] = {}
         for raw_column in self._extra_columns:
             if raw_column not in header:
@@ -268,7 +271,11 @@ class SearchResultReader:
                     f"extra column {raw_column!r} is a name the reader already writes to .var; it is there already"
                 )
             # h5py uses "/" as its group separator, so such a name could not be written.
-            carried[raw_column] = raw_column.replace("/", "_")
+            var_name = raw_column.replace("/", "_")
+            if var_name in carried.values():
+                taken_by = next(column for column, name in carried.items() if name == var_name)
+                raise ValueError(f"extra columns {taken_by!r} and {raw_column!r} would both be carried as {var_name!r}")
+            carried[raw_column] = var_name
         return carried
 
     def _carry_extra_columns(self, identification_df, norm_identification_df: pd.DataFrame) -> pd.DataFrame:

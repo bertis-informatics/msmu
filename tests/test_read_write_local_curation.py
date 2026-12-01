@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 import polars as pl
 
+import pytest
+
 import msmu as mm
 from msmu._read_write._curation import Marking
 from msmu._read_write._local_curation import (
@@ -483,3 +485,30 @@ def test_engine_readers_carry_extra_columns_like_read_search_result():
     assert list(old.var.columns) == list(new.var.columns)
     assert old.var["semi_enzymatic"].tolist() == new.var["semi_enzymatic"].tolist()
     assert "search_result" not in old.varm
+
+
+def test_read_search_result_extra_columns_refuse_the_decoy_name_a_shared_name_and_a_bare_string(tmp_path):
+    table = pl.read_csv(SAGE_RESULTS, separator="\t", infer_schema_length=0)
+    table = table.with_columns(pl.lit("0").alias("decoy"), pl.col("rt").alias("a/b"), pl.col("rt").alias("a_b"))
+    path = tmp_path / "results.sage.tsv"
+    table.write_csv(path, separator="\t")
+
+    with pytest.raises(ValueError, match="'decoy' is a name the reader already writes"):
+        mm.read_search_result(str(path), software="sage", extra_columns=["decoy"])
+    with pytest.raises(ValueError, match="'a/b' and 'a_b' would both be carried as 'a_b'"):
+        mm.read_search_result(str(path), software="sage", extra_columns=["a/b", "a_b"])
+    with pytest.raises(TypeError, match="list of column names"):
+        mm.read_search_result(str(path), software="sage", extra_columns="rank")
+
+
+def test_read_search_result_refuses_a_quantification_file_for_channels_inside_the_table(tmp_path):
+    path = _maxquant_evidence(tmp_path / "evidence.txt", channels=6)
+    with pytest.raises(ValueError, match="leave quantification_file out"):
+        mm.read_search_result(str(path), software="maxquant", quantification_file=str(path))
+
+
+def test_local_curation_says_why_a_shipped_rule_declines(caplog):
+    header = [column for column in _sage_header() if column != "peptide"]
+    assert local_curation("sage", header) is None
+    assert "does not fit this table" in caplog.text
+    assert "'peptide'" in caplog.text
