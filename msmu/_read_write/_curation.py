@@ -37,6 +37,10 @@ def software_slug(software_name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", software_name.lower())
 
 
+# How a rule names the values of a true/false column, or of a 0/1 column it marks as true/false.
+_BOOLEAN_VALUES = {"true": True, "1": True, "false": False, "0": False}
+
+
 @dataclass(frozen=True)
 class Marking:
     """How a vendor marks a decoy or contaminant row, as apb2's rule declares it.
@@ -54,6 +58,12 @@ class Marking:
         """A polars expression that is ``True`` on marked rows of ``column``."""
         column = pl.col(self.column)
         if self.equals is not None:
+            equals_lowercase = self.equals.strip().lower()
+            if column_dtype == pl.Boolean and equals_lowercase not in _BOOLEAN_VALUES:
+                raise ValueError(
+                    f"marking of {self.column!r} compares a true/false column with {self.equals!r}; "
+                    "only true, false, 1 and 0 name its values"
+                )
             return self._equals_expression(column, column_dtype, self.equals).fill_null(False)
         if self.prefix is None:
             raise ValueError(f"marking of {self.column!r} declares neither equals nor prefix")
@@ -71,11 +81,12 @@ class Marking:
     def _equals_expression(column: pl.Expr, column_dtype: pl.DataType, equals: str) -> pl.Expr:
         equals_lowercase = equals.strip().lower()
         if column_dtype == pl.Boolean:
-            return column == (equals_lowercase == "true")
+            # A true/false column marked "1": DelPi's rule names its flag's values as numbers.
+            return column == _BOOLEAN_VALUES[equals_lowercase]
         if column_dtype.is_numeric():
             if equals_lowercase in ("true", "false"):
                 # A 0/1 column marked "true": DIA-NN writes its Decoy flag as a number in parquet.
-                return column.cast(pl.Boolean) == (equals_lowercase == "true")
+                return column.cast(pl.Boolean) == _BOOLEAN_VALUES[equals_lowercase]
             return column == float(equals)
         return column.cast(pl.Utf8) == equals
 

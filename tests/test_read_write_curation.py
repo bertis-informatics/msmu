@@ -36,6 +36,17 @@ def test_marking_equals_on_boolean_numeric_and_string_columns():
     assert _marked(frame, Marking("text", equals="true")) == [True, False, False]
 
 
+def test_marking_names_a_boolean_column_values_as_numbers_too():
+    """A true/false column read from true/false text, marked by a rule that writes 1 and 0 (DelPi)."""
+    frame = pl.DataFrame({"flag": [True, False, None], "number": [1, 0, None]})
+    assert _marked(frame, Marking("flag", equals="1")) == [True, False, False]
+    assert _marked(frame, Marking("flag", equals="0")) == [False, True, False]
+    assert _marked(frame, Marking("flag", equals="false")) == [False, True, False]
+    assert _marked(frame, Marking("number", equals="false")) == [False, True, False]
+    with pytest.raises(ValueError, match="true/false column with '\\+'"):
+        _marked(frame, Marking("flag", equals="+"))
+
+
 def test_marking_prefix_marks_any_separated_member():
     frame = pl.DataFrame({"proteins": ["rev_P1", "P2;rev_P3", "P4; rev_P5", "P6", None]})
     assert _marked(frame, Marking("proteins", prefix="rev_")) == [True, False, False, False, False]
