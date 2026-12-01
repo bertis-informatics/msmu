@@ -8,7 +8,7 @@ from __future__ import annotations
 import polars as pl
 import pytest
 
-from msmu._read_write._curation import Marking, parse_missing_values, software_slug
+from msmu._read_write._curation import Combine, Marking, parse_missing_values, software_slug
 
 
 def _marked(frame: pl.DataFrame, marking: Marking) -> list[bool]:
@@ -51,6 +51,25 @@ def test_marking_prefix_marks_any_separated_member():
     frame = pl.DataFrame({"proteins": ["rev_P1", "P2;rev_P3", "P4; rev_P5", "P6", None]})
     assert _marked(frame, Marking("proteins", prefix="rev_")) == [True, False, False, False, False]
     assert _marked(frame, Marking("proteins", prefix="rev_", separator=";")) == [True, True, True, False, False]
+
+
+def test_marking_prefix_over_a_combined_column_marks_a_member_of_any_input():
+    """FragPipe tags a decoy in ``Protein`` or ``Mapped Proteins``; its rule marks the joined list."""
+    frame = pl.DataFrame(
+        {
+            "Protein": ["rev_P1", "P2", "P4", "P6", None],
+            "Mapped Proteins": [None, "rev_P3", "P5, rev_P7", "P8", "rev_P9"],
+        }
+    )
+    joined = Combine("join", ("Protein", "Mapped Proteins"))
+    assert _marked(frame, Marking("Protein", prefix="rev_", separator=";", combine=joined)) == [
+        True,
+        True,
+        True,
+        False,
+        True,
+    ]
+    assert _marked(frame, Marking("Protein", prefix="rev_", separator=";")) == [True, False, False, False, False]
 
 
 def test_marking_without_equals_or_prefix_is_refused():

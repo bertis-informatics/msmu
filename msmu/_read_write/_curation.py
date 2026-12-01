@@ -37,6 +37,38 @@ def software_slug(software_name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", software_name.lower())
 
 
+# A comma-separated list inside one value of a joined column (FragPipe's ``Mapped Proteins``).
+_COMMA_LIST_SEPARATOR = re.compile(r"\s*,\s*")
+
+
+@dataclass(frozen=True)
+class Combine:
+    """A column the rule computes from several raw columns, which the reader executes.
+
+    ``coalesce`` takes the first non-null value across ``columns`` (FragPipe's ``Modified Peptide``
+    is empty for an unmodified peptide, whose sequence is then ``Peptide``); ``join`` joins the
+    non-empty values with ``separator`` (FragPipe's ``Protein`` and ``Mapped Proteins`` make one
+    protein group), and a comma-separated list inside a value is joined with the same separator.
+    """
+
+    how: Literal["coalesce", "join"]
+    columns: tuple[str, ...]
+    separator: str = ";"
+
+    def expression(self) -> pl.Expr:
+        """The combined value as text."""
+        columns = [pl.col(column).cast(pl.Utf8) for column in self.columns]
+        if self.how == "coalesce":
+            return pl.coalesce(columns)
+        members = pl.concat_list([column.fill_null("") for column in columns]).list.eval(
+            pl.element()
+            .filter(pl.element().str.strip_chars() != "")
+            .str.strip_chars()
+            .str.replace_all(_COMMA_LIST_SEPARATOR.pattern, self.separator)
+        )
+        return members.list.join(self.separator)
+
+
 # How a rule names the values of a true/false column, or of a 0/1 column it marks as true/false.
 _BOOLEAN_VALUES = {"true": True, "1": True, "false": False, "0": False}
 
@@ -46,17 +78,24 @@ class Marking:
     """How a vendor marks a decoy or contaminant row, as apb2's rule declares it.
 
     ``equals`` marks a row whose value equals it; ``prefix`` marks a row whose value, or any member
-    of its ``separator``-joined list, starts with it. A null value never marks a row.
+    of its ``separator``-joined list, starts with it. A null value never marks a row. When the rule
+    marks a column it computes from several raw columns (FragPipe's decoy tag anywhere in
+    ``Protein`` + ``Mapped Proteins``), ``combine`` is that computation and ``column`` its first
+    raw column.
     """
 
     column: str
     equals: str | None = None
     prefix: str | None = None
     separator: str | None = None
+    combine: Combine | None = None
 
     def boolean_expression(self, column_dtype: pl.DataType) -> pl.Expr:
-        """A polars expression that is ``True`` on marked rows of ``column``."""
+        """A polars expression that is ``True`` on marked rows of ``column`` (of the combined text
+        when the marking combines columns; ``column_dtype`` is then not consulted)."""
         column = pl.col(self.column)
+        if self.combine is not None:
+            column, column_dtype = self.combine.expression(), pl.Utf8
         if self.equals is not None:
             equals_lowercase = self.equals.strip().lower()
             if column_dtype == pl.Boolean and equals_lowercase not in _BOOLEAN_VALUES:
@@ -89,21 +128,6 @@ class Marking:
                 return column.cast(pl.Boolean) == _BOOLEAN_VALUES[equals_lowercase]
             return column == float(equals)
         return column.cast(pl.Utf8) == equals
-
-
-@dataclass(frozen=True)
-class Combine:
-    """A column the rule computes from several raw columns, which the reader executes.
-
-    ``coalesce`` takes the first non-null value across ``columns`` (FragPipe's ``Modified Peptide``
-    is empty for an unmodified peptide, whose sequence is then ``Peptide``); ``join`` joins the
-    non-empty values with ``separator`` (FragPipe's ``Protein`` and ``Mapped Proteins`` make one
-    protein group), and a comma-separated list inside a value is joined with the same separator.
-    """
-
-    how: Literal["coalesce", "join"]
-    columns: tuple[str, ...]
-    separator: str = ";"
 
 
 @dataclass(frozen=True)

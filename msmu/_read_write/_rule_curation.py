@@ -343,6 +343,7 @@ class _RuleDeclaration:
             equals=column.get("equals"),
             prefix=column.get("prefix"),
             separator=column.get("separator"),
+            combine=self.combine_for(inputs[0], header),
         )
 
 

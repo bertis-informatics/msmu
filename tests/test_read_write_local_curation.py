@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 
 import msmu as mm
-from msmu._read_write._curation import Marking
+from msmu._read_write._curation import Combine, Marking
 from msmu._read_write._local_curation import (
     LOCAL_RULES,
     MSMU_ONLY_DOCUMENTS,
@@ -400,6 +400,25 @@ def test_read_search_result_equals_read_fragpipe_tmt(tmp_path):
     assert curated.var["rt"].tolist()[0] == 10.0  # seconds -> minutes
     assert np.allclose(_dense(curated.X), _dense(reference.X), equal_nan=True)
     assert curated.uns["label"] == "tmt"
+
+def test_read_search_result_marks_a_fragpipe_decoy_among_the_mapped_proteins(tmp_path):
+    """The shipped rule marks the decoy tag on ``Protein`` + ``Mapped Proteins`` joined, as read_fragpipe does."""
+    path = _fragpipe_psm(tmp_path / "psm.tsv", channels=("126", "127N", "128C"))
+    table = pd.read_csv(path, sep="\t")
+    table.loc[3, "Mapped Proteins"] = "rev_sp|P44444|D_HUMAN"  # a target razor protein, a decoy among the mapped ones
+    table.to_csv(path, sep="\t", index=False)
+
+    curation = local_curation("fragpipe", _header(path))
+    assert curation.decoy == Marking(
+        "Protein", prefix="rev_", separator=";", combine=Combine("join", ("Protein", "Mapped Proteins"))
+    )
+
+    reference = mm.read_fragpipe(str(path), label="tmt", acquisition="dda")["psm"]
+    curated = mm.read_search_result(str(path), software="fragpipe")["psm"]
+    assert curated.var["decoy"].tolist() == reference.var["decoy"].tolist() == [0, 0, 0, 1, 0, 0]
+    assert curated.var["proteins"].tolist() == reference.var["proteins"].tolist()
+    assert curated.uns["curation"]["columns"]["decoy"] == "Protein"
+    assert curated.uns["curation"]["combined"]["decoy"] == {"how": "join", "columns": ["Protein", "Mapped Proteins"]}
 
 
 def test_read_search_result_equals_read_fragpipe_lfq(tmp_path):

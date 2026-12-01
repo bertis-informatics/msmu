@@ -69,8 +69,6 @@ ScanStyle = Literal["number", "native_id", "spectrum_id"]
 # retention time likewise, the second holding seconds.
 PEP_SOURCE_KEYS: tuple[str, ...] = ("PEP", LOG10_PEP)
 RT_SOURCE_KEYS: tuple[str, ...] = ("rt", RT_SECONDS)
-# A comma-separated list inside a joined member ("P1, P2") is joined like the members themselves.
-_COMMA_LIST_SEPARATOR = re.compile(r"\s*,\s*")
 # A channel named by its reporter ion already ("126", "127N", "134C"), as FragPipe names its columns.
 _REPORTER_LABEL = re.compile(r"^1[23]\d[NC]?$")
 
@@ -285,18 +283,7 @@ class CuratedLongReader(SearchResultReader):
         """The raw column behind a msmu column, or the combination of raw columns the curation says
         the reader must build (:class:`~msmu._read_write._curation.Combine`)."""
         combine = combined.get(msmu_name)
-        if combine is None:
-            return pl.col(raw_column)
-        columns = [pl.col(column).cast(pl.Utf8) for column in combine.columns]
-        if combine.how == "coalesce":
-            return pl.coalesce(columns)
-        members = pl.concat_list([column.fill_null("") for column in columns]).list.eval(
-            pl.element()
-            .filter(pl.element().str.strip_chars() != "")
-            .str.strip_chars()
-            .str.replace_all(_COMMA_LIST_SEPARATOR.pattern, combine.separator)
-        )
-        return members.list.join(combine.separator)
+        return pl.col(raw_column) if combine is None else combine.expression()
 
     def _identification_source(self, msmu_name: str) -> pl.Expr:
         return self._source_expression(msmu_name, self.curation.identification[msmu_name], self.curation.combined)
@@ -382,10 +369,13 @@ class CuratedLongReader(SearchResultReader):
             "extra_columns": list(self._extra_column_names),
             "duplicate_feature_rows": self.duplicate_feature_rows,
         }
-        if self.curation.combined:
+        combined = dict(self.curation.combined)
+        for name, marking in (("decoy", self.decoy_marking), ("contaminant", self.contaminant_marking)):
+            if marking is not None and marking.combine is not None:
+                combined[name] = marking.combine
+        if combined:
             adata.uns["curation"]["combined"] = {
-                name: {"how": combine.how, "columns": list(combine.columns)}
-                for name, combine in self.curation.combined.items()
+                name: {"how": combine.how, "columns": list(combine.columns)} for name, combine in combined.items()
             }
         if self.curation.excluded_rows:
             adata.uns["curation"]["excluded_rows"] = {
