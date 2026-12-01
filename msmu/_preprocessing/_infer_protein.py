@@ -139,14 +139,22 @@ def _resolve_deprecated_argument(name: str, value: str | None, default: str) -> 
 
 
 def _require_engine_protein_group(var: pd.DataFrame, modality: str) -> None:
-    if ENGINE_PROTEIN_GROUP_COLUMN in var.columns:
-        return
-    raise ValueError(
-        f"{modality}.var has no '{ENGINE_PROTEIN_GROUP_COLUMN}' column, so there is no engine protein group to "
-        "use. read_diann, read_maxquant, read_fragpipe and read_search_result write it for DIA-NN, MaxQuant and "
-        "FragPipe tables, and to_peptide carries it. Sage and DelPi report no protein groups: use "
-        "method='parsimony'."
-    )
+    """Every row needs the engine's group: the column, and a value in it."""
+    if ENGINE_PROTEIN_GROUP_COLUMN not in var.columns:
+        raise ValueError(
+            f"{modality}.var has no '{ENGINE_PROTEIN_GROUP_COLUMN}' column, so there is no engine protein group to "
+            "use. read_diann, read_maxquant, read_fragpipe and read_search_result write it for DIA-NN, MaxQuant and "
+            "FragPipe tables, and to_peptide carries it. Sage and DelPi report no protein groups: use "
+            "method='parsimony'."
+        )
+    peptides_without_group = int(var[ENGINE_PROTEIN_GROUP_COLUMN].isna().sum())
+    if peptides_without_group:
+        raise ValueError(
+            f"{peptides_without_group} peptides of {modality} have no '{ENGINE_PROTEIN_GROUP_COLUMN}': the engine "
+            "assigned them to no protein group (DIA-NN leaves Protein.Group empty for a precursor whose protein did "
+            "not pass its protein-level FDR). Remove them first: mm.pp.filter(mdata, "
+            f"'{modality}', on='var', column='{ENGINE_PROTEIN_GROUP_COLUMN}', keep='ne', value='')."
+        )
 
 
 def _group_mapping(
