@@ -90,3 +90,28 @@ def test_read_maxquant_write_h5mu_round_trips(tmp_path, scan_numbers, case):
 def test_importing_msmu_opts_into_nullable_string_writes():
     """Importing msmu makes write_h5mu robust to infer_string=False (task failure mode 2)."""
     assert anndata.settings.allow_write_nullable_strings is True
+
+
+@pytest.mark.parametrize("reader", ["read_maxquant", "read_search_result"])
+def test_extra_columns_of_only_missing_values_write_to_h5mu(tmp_path, reader):
+    """A vendor column with no value in any row (MaxQuant's ``Potential contaminant`` in a table
+    without contaminants) and a true/false column with gaps must survive ``write_h5mu``."""
+    source = tmp_path / "msms.txt"
+    _write_maxquant_tmt_file(source, ["101", "102", "103"])
+    table = pd.read_csv(source, sep="\t")
+    table["Flag"] = ["true", None, "false"]
+    table.to_csv(source, sep="\t", index=False)
+    extra_columns = ["Potential contaminant", "Flag"]
+    if reader == "read_maxquant":
+        mdata = mm.read_maxquant(str(source), label="tmt", acquisition="dda", extra_columns=extra_columns)
+    else:
+        mdata = mm.read_search_result(str(source), software="maxquant", extra_columns=extra_columns)
+    var = mdata["psm"].var
+    assert var["Potential contaminant"].isna().all()
+    assert var["Flag"].tolist()[0] is True and var["Flag"].tolist()[2] is False and pd.isna(var["Flag"].tolist()[1])
+
+    target = tmp_path / "out.h5mu"
+    mdata.write_h5mu(target)
+    reloaded = mm.read_h5mu(target)["psm"].var
+    assert reloaded["Potential contaminant"].isna().all()
+    assert reloaded["Flag"].tolist()[0] is True and pd.isna(reloaded["Flag"].tolist()[1])

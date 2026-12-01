@@ -59,6 +59,16 @@ VAR_COLUMNS_IN_ORDER: tuple[str, ...] = (
 )
 
 
+def _extra_column_values(column: pl.Series) -> pd.api.extensions.ExtensionArray:
+    """A raw column as ``.var`` holds it. A Boolean column with missing values becomes pandas'
+    nullable booleans; every other column converts as polars does, where a string column's
+    missing values are NaN however many there are. ``to_numpy`` left both a column of only
+    missing values and a Boolean column with any as Python objects, which h5mu cannot write."""
+    if column.dtype == pl.Boolean and column.null_count():
+        return pd.array(column.to_list(), dtype="boolean")
+    return column.to_pandas().array
+
+
 @dataclass
 class SearchResultSettings:
     """
@@ -270,7 +280,7 @@ class SearchResultReader:
             self._extra_column_names = self._extra_column_names_for(frozenset(identification_df.columns))
             self.used_feature_cols.extend(self._extra_column_names.values())
         for raw_column, var_name in self._extra_column_names.items():
-            norm_identification_df[var_name] = identification_df[raw_column].to_numpy()
+            norm_identification_df[var_name] = _extra_column_values(identification_df.get_column(raw_column))
         return norm_identification_df
 
     def _import_search_results(self) -> dict:
