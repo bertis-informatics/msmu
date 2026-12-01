@@ -133,7 +133,8 @@ class DiannReader(SearchResultReader):
         accession_map = {group: accession for group, (accession, _) in parsed_by_group.items()}
         contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
         # DIA-NN's own protein group, parsed to the same accession form as the accessions.
-        unique_groups = identification_df.select("Protein.Group").unique().to_series().to_list()
+        # A precursor DIA-NN assigned to no group has a null here; it stays null.
+        unique_groups = identification_df.select("Protein.Group").unique().to_series().drop_nulls().to_list()
         group_accession_map = {value: parse_uniprot_accession_group(value)[0] for value in unique_groups}
         exprs = [
             pl.col("Protein.Ids").replace_strict(accession_map).alias("proteins"),
