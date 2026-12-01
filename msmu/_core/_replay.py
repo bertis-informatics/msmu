@@ -125,6 +125,9 @@ def _check_digest(actual, entity, event):
         )
 
 
+_READERS_RECORDED_WITH_SEARCH_RESULT = ("read_sage", "read_diann", "read_maxquant", "read_fragpipe", "read_delpi")
+
+
 def _plan(history, sources, verify, *, check_files=True):
     if history.get("schema_version") != 1 or not isinstance(history.get("events"), list):
         raise ValueError("Expected a MuData object or a decoded log from get_log()")
@@ -242,6 +245,10 @@ def _plan(history, sources, verify, *, check_files=True):
             raise ValueError(f"Replay requires a recorded integer random_state for {func.__name__}")
         if func.__name__ == "add_filter":
             parameters.setdefault("name", None)  # Histories recorded before optional names.
+        if func.__name__ in _READERS_RECORDED_WITH_SEARCH_RESULT:
+            # Histories recorded while readers kept the raw table and before extra_columns.
+            parameters.pop("drop_search_result", None)
+            parameters.setdefault("extra_columns", None)
         signature = inspect.signature(func)
         unknown = parameters.keys() - signature.parameters.keys()
         missing = signature.parameters.keys() - parameters.keys()

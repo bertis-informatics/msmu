@@ -550,3 +550,20 @@ def test_filter_history_before_optional_name_still_replays(tmp_path):
     namespace = {}
     exec(mm.pv.to_script(history, verify=True), namespace)
     assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+def test_reader_history_before_extra_columns_still_replays(tmp_path):
+    identification = Path(__file__).resolve().parents[1] / "data" / "sage_lfq" / "sage" / "results.sage.tsv"
+    with options(hashing=True):
+        original = mm.read_sage(identification, label="label_free")
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "read_sage":
+            del event["parameters"]["extra_columns"]
+            event["parameters"]["drop_search_result"] = False
+    assert compute_hash(replay(history, verify=True)) == compute_hash(original)
+    script = mm.pv.to_script(history, verify=True)
+    assert "drop_search_result" not in script
+    namespace = {}
+    exec(script, namespace)
+    assert compute_hash(namespace["mdata"]) == compute_hash(original)
