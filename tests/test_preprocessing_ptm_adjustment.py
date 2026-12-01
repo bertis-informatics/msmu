@@ -108,6 +108,53 @@ def test_site_spanning_two_quantified_groups_is_left_unadjusted():
     assert _statuses(ptm, global_mdata) == {"P3|S30;P9|S45": ADJUSTMENT_STATUS_SHARED_GROUPS}
 
 
+def _make_global_with_engine_groups(quantified_groups: list[str], protein_map_rows: list[tuple[str, str]]) -> MuData:
+    """Global container inferred with method="engine": an accession appears once per group it is in."""
+    global_mdata = _make_global(quantified_groups=quantified_groups, accession_to_group={})
+    global_mdata.uns["protein_map"] = pd.DataFrame(protein_map_rows, columns=["initial_protein", "protein_group"])
+    return global_mdata
+
+
+# DIA-NN writes P1 for one peptide of P1 and P1;P2 for another, so P1 sits in both groups.
+NESTED_ENGINE_GROUPS = [("P1", "P1"), ("P1", "P1;P2"), ("P2", "P1;P2")]
+
+
+def test_an_accession_in_nested_engine_groups_resolves_to_the_smallest_quantified_group():
+    """The smallest group is the protein's own; P1;P2 is the shared peptides' group, not a competitor.
+
+    Reading the protein_map as one group per accession kept whichever row came last, so the site
+    was divided by P1;P2 or found no row at all, depending on row order.
+    """
+    ptm = _make_ptm({"P1|S30": "P1"})
+    global_mdata = _make_global_with_engine_groups(["P1", "P1;P2"], NESTED_ENGINE_GROUPS)
+
+    adjuster = PTMProteinAdjuster(ptm, global_mdata, ptm_mod="phospho_site", global_mod="protein")
+
+    assert adjuster.resolution["adjustment_status"].tolist() == [ADJUSTMENT_STATUS_ADJUSTED]
+    assert adjuster.resolution["denominator_group"].tolist() == ["P1"]
+
+
+def test_an_accession_in_two_engine_groups_of_which_one_is_quantified_resolves_to_it():
+    """to_protein(shared_peptide="discard") leaves the shared group P1;P2 without a row."""
+    ptm = _make_ptm({"P1|S30": "P1"})
+    global_mdata = _make_global_with_engine_groups(["P1"], NESTED_ENGINE_GROUPS)
+
+    adjuster = PTMProteinAdjuster(ptm, global_mdata, ptm_mod="phospho_site", global_mod="protein")
+
+    assert adjuster.resolution["adjustment_status"].tolist() == [ADJUSTMENT_STATUS_ADJUSTED]
+    assert adjuster.resolution["denominator_group"].tolist() == ["P1"]
+
+
+def test_an_accession_in_two_engine_groups_neither_containing_the_other_leaves_the_site_unadjusted():
+    """P1;P2 and P2;P3 overlap without one explaining the other, so P2 has no single denominator."""
+    ptm = _make_ptm({"P2|S30": "P2"})
+    global_mdata = _make_global_with_engine_groups(
+        ["P1;P2", "P2;P3"], [("P1", "P1;P2"), ("P2", "P1;P2"), ("P2", "P2;P3"), ("P3", "P2;P3")]
+    )
+
+    assert _statuses(ptm, global_mdata) == {"P2|S30": ADJUSTMENT_STATUS_SHARED_GROUPS}
+
+
 def test_group_without_quantification_is_reported_separately():
     """The accession maps to a group, but that group never reached the protein matrix."""
     ptm = _make_ptm({"P5|S10": "P5"})
