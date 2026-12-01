@@ -200,6 +200,14 @@ class CuratedLongReader(SearchResultReader):
                     f"{quantity.rule_path}: {repeated_keys} rows of the quantity table repeat a {quantity.level} key"
                     + ("; charge states must be combined into one row per peptide" if quantity.level == "peptide" else "")
                 )
+            if quantity.level == "psm" and self.duplicate_feature_rows:
+                # A scan's reporter intensities belong to one PSM; copying them onto every PSM of the
+                # scan would count one spectrum under several peptides.
+                raise ValueError(
+                    f"{curation.rule_path}: {self.duplicate_feature_rows} rows repeat a run's scan, and "
+                    f"{quantity.rule_path} has one row per scan; read one PSM per spectrum "
+                    "(Sage writes several with report_psms > 1)"
+                )
 
         has_merged_quantity = curation.intensity_column is not None and not self.embedded_quantity
         if has_merged_quantity or self.embedded_quantity:

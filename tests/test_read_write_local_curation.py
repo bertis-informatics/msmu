@@ -266,6 +266,23 @@ def test_read_search_result_equals_read_sage_tmt_on_the_sample():
     assert quantity_record["feature_key"] == {"filename": "filename", "scan_num": "scannr"}
 
 
+def test_read_search_result_refuses_repeated_scans_next_to_a_scan_level_quantity_table(tmp_path):
+    results = pl.read_csv(SAGE_TMT_RESULTS, separator="\t", n_rows=20, infer_schema_length=0)
+    second_rank = results.head(1).with_columns(pl.lit("2").alias("rank"), pl.lit("0").alias("psm_id"))
+    repeated = tmp_path / "results.sage.tsv"
+    pl.concat([results, second_rank]).write_csv(repeated, separator="\t")
+
+    with pytest.raises(ValueError, match="2 rows repeat a run's scan.*one row per scan.*report_psms"):
+        mm.read_search_result(str(repeated), software="sage", quantification_file=str(SAGE_TMT_QUANTITY))
+
+    # Without the scan-level quantity table both PSMs of the scan are kept under a numbered index.
+    psm = mm.read_search_result(str(repeated), software="sage")["psm"]
+    repeated_scan_index = psm.var.index[psm.var["scan_num"].duplicated(keep=False)]
+    assert psm.n_vars == 21
+    assert sorted(name[-2:] for name in repeated_scan_index) == [".1", ".2"]
+    assert psm.uns["curation"]["duplicate_feature_rows"] == 2
+
+
 def test_a_wide_layer_written_as_a_template_names_the_samples_too():
     # MaxQuant's and FragPipe's rules write the sample columns as "Intensity {sample}"; Sage's as a
     # regular expression with a named group. Both name the samples the same way.
