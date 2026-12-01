@@ -60,7 +60,9 @@ from git tags via setuptools-scm.
 - **`peptide_type` is decided by one rule for every protein group.** A peptide is `shared` when
   another group's members are a strict subset of its group's, `unique` otherwise. On parsimony's
   own output this is the former `;` test, so nothing changes there; it also classifies an engine's
-  groups (a DIA-NN row beside the smaller row that explains it is `shared`).
+  groups (a DIA-NN row beside the smaller row that explains it is `shared`). The protein `.var`
+  gains `peptide_type`, so a history recorded with an earlier version fails its output-hash check
+  at `to_protein`; replay it with `verify=False`.
 - **`infer_protein`'s `modality`, `protein_colname` and `peptide_colname` arguments are
   deprecated.** The peptide modality and its `stripped_peptide` and `proteins` columns are fixed;
   passing them emits a `DeprecationWarning` and otherwise behaves as before.
