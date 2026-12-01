@@ -624,13 +624,36 @@ def test_apb_curation_selects_the_variant_by_version_or_header():
     from msmu._read_write._apb_curation import apb_curation
 
     header = _diann_header()
-    assert apb_curation("diann", header, version="1.9").software_version_pattern == r"^1\.[89](\.|$)"
     assert apb_curation("DIA-NN", header).software_version_pattern == r"^2\..*"
+    assert apb_curation("diann", header, version="2.1").software_version_pattern == r"^2\..*"
 
     with pytest.raises(ValueError, match="no apb2 rule for 'DIA-NN'"):
         apb_curation("diann", header, version="3.0")
+    # A version narrows the variants; the header still has to fit the one left (this is a 2.x
+    # report, whatever version is claimed for it).
+    with pytest.raises(ValueError, match="with version '1.9'"):
+        apb_curation("diann", header, version="1.9")
     with pytest.raises(ValueError, match="packages no rule"):
         apb_curation("not-a-search-engine", header)
+
+
+@requires_apb
+def test_apb_maxquant_evidence_carries_no_engine_protein_group():
+    """apb2's MaxQuant rule assigns proteins from proteinGroups.txt's ``Protein IDs`` and falls back
+    to evidence.txt's ``Proteins``; evidence.txt read alone would carry the accessions twice."""
+    from msmu._read_write._apb_curation import apb_curation
+
+    header = [
+        "Sequence", "Length", "Modifications", "Modified sequence", "Missed cleavages", "Proteins",
+        "Leading proteins", "Leading razor protein", "Type", "Raw file", "Experiment", "Charge", "m/z",
+        "Mass", "Retention time", "PEP", "MS/MS count", "MS/MS scan number", "Score", "Intensity",
+        "Reverse", "Potential contaminant", "id",
+    ]
+    curation = apb_curation("maxquant", header)
+
+    assert curation.identification["proteins"] == "Proteins"
+    assert curation.combined["proteins"].columns == ("Proteins", "Leading proteins")
+    assert "engine_protein_group" not in curation.identification
 
 
 def _assert_same_values(left: pd.Series, right: pd.Series, column: str) -> None:

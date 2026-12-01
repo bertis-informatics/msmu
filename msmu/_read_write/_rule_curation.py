@@ -443,18 +443,20 @@ def _identification_columns(resolver: _Resolver) -> tuple[dict[str, str], dict[s
         identification["charge"] = charge
     protein_lookups = ((CATALOG_SET_APB, "fasta_accessions", "var"), (CATALOG_SET_APB, "protein_assignment", "var"))
     proteins = resolver.first_raw_for(*protein_lookups)
+    proteins_combine = resolver.combine_for(*protein_lookups) if proteins is not None else None
     if proteins is not None:
         identification["proteins"] = proteins
-        proteins_combine = resolver.combine_for(*protein_lookups)
         if proteins_combine is not None:
             combined["proteins"] = proteins_combine
     # The engine's own protein group (``protein_assignment``) is carried when it is a column of its
-    # own next to the accessions (DIA-NN's ``Protein.Group`` beside ``Protein.Ids``, a razor protein
-    # beside the mapped ones). The same column under both roles is an engine without inference.
+    # own next to the accessions: another raw column (DIA-NN's ``Protein.Group`` beside
+    # ``Protein.Ids``, MaxQuant's razor protein beside ``Proteins``), or one column of the list the
+    # accessions are joined from (FragPipe's ``Protein`` in ``Protein`` + ``Mapped Proteins``). The
+    # accessions' own raw column, or a coalesce that falls back to it, is the accessions again.
     engine_group_lookup = (CATALOG_SET_APB, "protein_assignment", "var")
     engine_protein_group = resolver.raw_for(*engine_group_lookup)
-    proteins_declared = next((resolver.names.name_for(*lookup) for lookup in protein_lookups if resolver.raw_for(*lookup)), None)
-    if engine_protein_group is not None and resolver.names.name_for(*engine_group_lookup) != proteins_declared:
+    accessions_are_joined = proteins_combine is not None and proteins_combine.how == "join"
+    if engine_protein_group is not None and (engine_protein_group != proteins or accessions_are_joined):
         identification["engine_protein_group"] = engine_protein_group
         engine_group_combine = resolver.combine_for(engine_group_lookup)
         if engine_group_combine is not None:

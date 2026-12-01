@@ -121,9 +121,9 @@ def _select_variant(
     """The one packaged rule variant of ``software_name`` that accepts the table, and its level.
 
     Without a level, each variant is read at the lowest level its long tables declare (a wide-only
-    variant at its lowest level, so that the caller can refuse it by shape). With a version, the
-    variant whose version pattern matches it; without one, the variant whose required sources are
-    all in the header and whose forbidden columns and table signature agree.
+    variant at its lowest level, so that the caller can refuse it by shape). The variant whose
+    required sources are all in the header and whose forbidden columns and table signature agree;
+    a version narrows the variants to those whose version pattern matches it.
     """
     declarations = _packaged_rule_declarations()
     accepted: list[tuple[_RuleDeclaration, str]] = []
@@ -140,16 +140,15 @@ def _select_variant(
         if not texts:
             continue
         declaration = _RuleDeclaration.from_json(rule_path, texts[0], level_source_prefix(document, variant_level))
-        if version is None:
-            if any(source not in header for source in declaration.required_sources()):
-                continue
-            if any(column in header for column in declaration.forbidden_columns):
-                continue
-            signature = table_signature(document, variant_level) or {}
-            if any(column not in header for column in signature.get("required_columns", [])):
-                continue
-            if any(column in header for column in signature.get("forbidden_columns", [])):
-                continue
+        if any(source not in header for source in declaration.required_sources()):
+            continue
+        if any(column in header for column in declaration.forbidden_columns):
+            continue
+        signature = table_signature(document, variant_level) or {}
+        if any(column not in header for column in signature.get("required_columns", [])):
+            continue
+        if any(column in header for column in signature.get("forbidden_columns", [])):
+            continue
         accepted.append((declaration, variant_level))
     if not accepted:
         raise ValueError(
