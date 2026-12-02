@@ -85,7 +85,8 @@ Output `MuData` also contains the target mapping inside `.uns`
 - `mdata.uns["peptide_map"]`: peptide → protein group mapping.
 - `mdata.uns["protein_map"]`: accession → protein group; under parsimony with flags for the
   `indistinguishable/subset/subsumable` status, under `method="engine"` one row per accession and
-  group it was listed in.
+  protein group it belongs to. A group the engine wrote for shared peptides (`P1;P2` beside `P1`)
+  is in `peptide_map` only.
 
 <a id="citation"></a>
 

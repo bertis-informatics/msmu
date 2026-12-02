@@ -25,7 +25,10 @@ from git tags via setuptools-scm.
   `to_peptide` carries it to the peptide modality.
 - **`mm.pp.infer_protein(method="engine")` uses the engine's protein groups as they are.**
   `engine_protein_group` becomes `protein_group` with no accession removed and no groups merged,
-  the route for a DIA-NN report without decoys. The default, `method="parsimony"`, is unchanged.
+  the route for a DIA-NN report without decoys. `protein_map` lists an accession with its protein
+  groups; a group the engine wrote for shared peptides (`P1;P2` beside `P1`) stays in
+  `peptide_map`, so `adjust_ptm_by_protein` divides a site by a protein group whether those
+  peptides were kept or discarded. The default, `method="parsimony"`, is unchanged.
 - **`mm.pp.to_protein(shared_peptide="keep")` rolls up every protein group.** The shared peptides
   become rows of their own, named by their group string; the default, `"discard"`, rolls up the
   unique peptides as before. The protein `.var` now carries `peptide_type` either way, so a kept

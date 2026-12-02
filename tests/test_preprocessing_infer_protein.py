@@ -169,13 +169,28 @@ def test_infer_protein_engine_keeps_the_engine_groups_and_classifies_them():
         "pep2": "P1;P2",
         "pep3": "P3;P4",
     }
-    # Every accession of a group with the group; one in several groups appears with each.
+    # Every accession with its protein group. P1;P2 is the shared peptides' group, so it is not a
+    # group of P1, and P2, with no group of its own, has no row.
     assert list(zip(out.uns["protein_map"]["initial_protein"], out.uns["protein_map"]["protein_group"])) == [
         ("P1", "P1"),
-        ("P1", "P1;P2"),
-        ("P2", "P1;P2"),
         ("P3", "P3;P4"),
         ("P4", "P3;P4"),
+    ]
+
+
+def test_infer_protein_engine_lists_an_accession_with_every_group_that_contains_no_other():
+    """P1;P2 and P2;P3 overlap without one explaining the other, so both are protein groups of P2."""
+    mdata = _make_target_and_decoy_peptide_mdata(
+        peptides=["pep1", "pep2"], proteins=["P1;P2", "P2;P3"], decoy=[0, 0], engine_protein_groups=["P1;P2", "P2;P3"]
+    )
+
+    protein_map = infer_protein(mdata, method="engine").uns["protein_map"]
+
+    assert list(zip(protein_map["initial_protein"], protein_map["protein_group"])) == [
+        ("P1", "P1;P2"),
+        ("P2", "P1;P2"),
+        ("P2", "P2;P3"),
+        ("P3", "P2;P3"),
     ]
 
 

@@ -2,6 +2,7 @@ import os
 import re
 import warnings
 from collections import defaultdict, deque
+from collections.abc import Iterable
 from typing import Literal, TypedDict
 
 import mudata as md
@@ -175,9 +176,10 @@ def get_engine_protein_mapping(peptides: pd.Series, engine_protein_groups: pd.Se
         engine_protein_groups: the engine's protein group of each peptide
 
     Returns:
-        peptide mapping information
-        protein mapping information: each accession of a group, with the group; an accession the
-        engine lists in several groups appears with each
+        peptide mapping information: every group the engine wrote
+        protein mapping information: each accession with the protein groups it belongs to. A group
+        that contains another group (``P1;P2`` next to ``P1``) is the shared peptides' group, not a
+        protein group, so it is left out; an accession with no group of its own has no row.
     """
     peptide_map = (
         pd.DataFrame({"peptide": peptides.to_numpy(), "protein_group": engine_protein_groups.to_numpy()})
@@ -185,13 +187,20 @@ def get_engine_protein_mapping(peptides: pd.Series, engine_protein_groups: pd.Se
         .reset_index(drop=True)
     )
     groups = pd.Series(peptide_map["protein_group"].unique())
+    shared_peptide_groups = _find_groups_containing_another_group(groups.astype(str))
+    protein_groups = groups[~groups.astype(str).isin(shared_peptide_groups)]
     protein_map = (
-        pd.DataFrame({"initial_protein": groups.map(lambda group: _GROUP_MEMBER_SEPARATORS.split(str(group))), "protein_group": groups})
+        pd.DataFrame(
+            {
+                "initial_protein": protein_groups.map(lambda group: _GROUP_MEMBER_SEPARATORS.split(str(group))),
+                "protein_group": protein_groups,
+            }
+        )
         .explode("initial_protein")
         .drop_duplicates()
         .reset_index(drop=True)
     )
-    logger.info("Engine protein groups: %d", len(groups))
+    logger.info("Engine protein groups: %d, shared peptide groups: %d", len(protein_groups), len(shared_peptide_groups))
 
     return peptide_map, protein_map
 
@@ -234,7 +243,18 @@ def _classify_peptide_type(protein_groups: pd.Series) -> pd.Series:
     containing the other stay ``unique``.
     """
     group_strings = protein_groups.astype(str)
-    members_by_group = {group: frozenset(_GROUP_MEMBER_SEPARATORS.split(group)) for group in group_strings.unique()}
+    shared_groups = _find_groups_containing_another_group(group_strings.unique())
+    return group_strings.isin(shared_groups).map({True: "shared", False: "unique"})
+
+
+def _find_groups_containing_another_group(groups: Iterable[str]) -> set[str]:
+    """The groups whose members contain another of these groups' members as a strict subset.
+
+    Such a group is explained by the smaller group too: parsimony's ``A,B;C`` next to ``A,B`` and
+    ``C``, an engine's ``P1;P2`` next to ``P1``. Groups that overlap without one containing the
+    other are not returned.
+    """
+    members_by_group = {group: frozenset(_GROUP_MEMBER_SEPARATORS.split(group)) for group in groups}
     groups_by_member: dict[str, set[str]] = defaultdict(set)
     for group, members in members_by_group.items():
         for member in members:
@@ -245,8 +265,7 @@ def _classify_peptide_type(protein_groups: pd.Series) -> pd.Series:
         overlapping_groups = set().union(*(groups_by_member[member] for member in members)) - {group}
         return any(members_by_group[other] < members for other in overlapping_groups)
 
-    type_by_group = {group: "shared" if contains_another_group(group) else "unique" for group in members_by_group}
-    return group_strings.map(type_by_group)
+    return {group for group in members_by_group if contains_another_group(group)}
 
 
 def get_protein_mapping(

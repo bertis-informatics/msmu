@@ -14,7 +14,6 @@ from .._utils._anndata import _get_target_feature_mask, _require_columns
 from .._utils._pandas import split_delimited_strings
 from .._core._blockdiag import to_dense_df
 from ..logging_utils import get_logger
-from ._infer_protein import _GROUP_MEMBER_SEPARATORS
 
 logger = get_logger(__name__)
 
@@ -27,9 +26,8 @@ _PTM_ADJUSTMENT_METHODS: tuple[str, ...] = get_args(PTMAdjustmentMethod)
 
 # Per-site outcome of the denominator search, recorded in var["adjustment_status"].
 ADJUSTMENT_STATUS_ADJUSTED: str = "adjusted"
-# Accessions resolve to two or more quantified global groups, none containing another. The site's
-# signal is a sum over those groups and rollup values are not comparable between groups, so no valid
-# denominator exists.
+# Accessions resolve to two or more quantified global groups. The site's signal is a sum over those
+# groups and rollup values are not comparable between groups, so no valid denominator exists.
 ADJUSTMENT_STATUS_SHARED_GROUPS: str = "shared_groups"
 # An accession maps to a global protein group, but that group has no quantification (e.g., all of its
 # peptides were shared, so to_protein discarded them).
@@ -64,18 +62,18 @@ def _resolve_site_denominator(
     Works from the site's accessions rather than any protein-group string, because groups are a
     per-dataset judgment while accessions are shared. A site is adjustable exactly when its
     accessions land on one quantified global group -- including the common case where several
-    accessions are indistinguishable in the global data and therefore *are* one group. An engine
-    lists a protein in several groups (DIA-NN writes ``P1`` and ``P1;P2`` for its peptides); the
-    smallest of them is the protein's own, as parsimony would have it.
+    accessions are indistinguishable in the global data and therefore *are* one group. The global
+    ``protein_map`` lists an accession with the protein groups it belongs to only, so a row that
+    ``to_protein`` kept for shared peptides is never a denominator.
     """
     mapped_groups = set().union(
         *(accession_to_groups[accession] for accession in accessions if accession in accession_to_groups)
     )
-    candidates = _smallest_groups(sorted(group for group in mapped_groups if group in quantified_groups))
+    quantified = sorted(group for group in mapped_groups if group in quantified_groups)
 
-    if len(candidates) == 1:
-        return candidates[0], ADJUSTMENT_STATUS_ADJUSTED
-    if len(candidates) > 1:
+    if len(quantified) == 1:
+        return quantified[0], ADJUSTMENT_STATUS_ADJUSTED
+    if len(quantified) > 1:
         return None, ADJUSTMENT_STATUS_SHARED_GROUPS
     if mapped_groups:
         return None, ADJUSTMENT_STATUS_NOT_QUANTIFIED
@@ -85,12 +83,6 @@ def _resolve_site_denominator(
         return None, ADJUSTMENT_STATUS_NOT_IN_GLOBAL_FASTA
 
     return None, ADJUSTMENT_STATUS_NO_GLOBAL_GROUP
-
-
-def _smallest_groups(groups: list[str]) -> list[str]:
-    """The groups that contain no other of these groups as a strict subset of their members."""
-    members = {group: frozenset(_GROUP_MEMBER_SEPARATORS.split(group)) for group in groups}
-    return [group for group in groups if not any(members[other] < members[group] for other in groups if other != group)]
 
 
 class Normalisation:
@@ -441,11 +433,10 @@ class PTMProteinAdjuster:
     means a PTM peptide that was never observed in the global run is still adjustable as long as its
     protein was quantified there, which is the common case under enrichment.
 
-    Sites whose accessions resolve to two or more *quantified* global groups, none containing
-    another, are left unadjusted. Their measured signal is a sum over those groups, and protein
-    rollup values carry a per-protein offset that makes them incomparable across groups -- so neither
-    picking one group nor summing them yields a valid denominator. This is a property of the
-    measurement, not a lookup failure.
+    Sites whose accessions resolve to two or more *quantified* global groups are left unadjusted.
+    Their measured signal is a sum over those groups, and protein rollup values carry a per-protein
+    offset that makes them incomparable across groups -- so neither picking one group nor summing
+    them yields a valid denominator. This is a property of the measurement, not a lookup failure.
     """
 
     def __init__(
@@ -513,8 +504,9 @@ class PTMProteinAdjuster:
     def _read_accession_to_groups(self) -> dict[str, set[str]]:
         """Read the global dataset's accession -> protein groups translation table.
 
-        Parsimony places an accession in one group. Engine groups overlap (DIA-NN reports ``P1`` and
-        ``P1;P2``), so an accession can belong to several, and a site on it then touches every one.
+        Parsimony places an accession in one group. An engine's groups can overlap without one
+        containing the other (DIA-NN ``P1;P2`` and ``P2;P3`` with no ``P2`` of its own), so an
+        accession can belong to several, and a site on it then touches every one.
         """
         if "protein_map" not in self.global_mdata.uns:
             raise ValueError(
