@@ -214,18 +214,20 @@ def test_infer_protein_engine_refuses_a_peptide_without_a_group_and_the_hinted_f
     from msmu._preprocessing._filter import filter as filter_features
 
     mdata = _make_target_and_decoy_peptide_mdata(
-        peptides=["pep1", "pep2", "pep3"],
-        proteins=["P1", "P2", "P3"],
-        decoy=[0, 0, 0],
-        engine_protein_groups=["P1", None, "P3"],  # DIA-NN reported no group for pep2 (PG.Q.Value 1)
+        peptides=["pep1", "pep2", "pep3", "pep4"],
+        proteins=["P1", "P2", "P3", "P4"],
+        decoy=[0, 0, 0, 0],
+        # DIA-NN reported no group for pep2 and pep3 (PG.Q.Value 1): read_diann writes the empty
+        # string it finds in the report, a table built by hand may hold a null.
+        engine_protein_groups=["P1", None, "", "P4"],
     )
 
-    with pytest.raises(ValueError, match="1 peptides of peptide have no 'engine_protein_group'.*keep='ne', value=''"):
+    with pytest.raises(ValueError, match="2 peptides of peptide have no 'engine_protein_group'.*keep='ne', value=''"):
         infer_protein(mdata, method="engine")
 
     filtered = filter_features(mdata, "peptide", on="var", column="engine_protein_group", keep="ne", value="")
     out = infer_protein(filtered, method="engine")
-    assert out.mod["peptide"].var["protein_group"].tolist() == ["P1", "P3"]
+    assert out.mod["peptide"].var["protein_group"].tolist() == ["P1", "P4"]
 
 
 def test_infer_protein_on_the_tutorial_report_keeps_the_parsimony_types_and_the_engine_groups():

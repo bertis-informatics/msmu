@@ -140,7 +140,8 @@ def _resolve_deprecated_argument(name: str, value: str | None, default: str) -> 
 
 
 def _require_engine_protein_group(var: pd.DataFrame, modality: str) -> None:
-    """Every row needs the engine's group: the column, and a value in it."""
+    """Every row needs the engine's group: the column, and a value in it. An empty string is no
+    value: read_diann writes one for a precursor DIA-NN put in no group."""
     if ENGINE_PROTEIN_GROUP_COLUMN not in var.columns:
         raise ValueError(
             f"{modality}.var has no '{ENGINE_PROTEIN_GROUP_COLUMN}' column, so there is no engine protein group to "
@@ -148,7 +149,8 @@ def _require_engine_protein_group(var: pd.DataFrame, modality: str) -> None:
             "FragPipe tables, and to_peptide carries it. Sage and DelPi report no protein groups: use "
             "method='parsimony'."
         )
-    peptides_without_group = int(var[ENGINE_PROTEIN_GROUP_COLUMN].isna().sum())
+    engine_groups = var[ENGINE_PROTEIN_GROUP_COLUMN]
+    peptides_without_group = int((engine_groups.isna() | (engine_groups == "")).sum())
     if peptides_without_group:
         raise ValueError(
             f"{peptides_without_group} peptides of {modality} have no '{ENGINE_PROTEIN_GROUP_COLUMN}': the engine "
