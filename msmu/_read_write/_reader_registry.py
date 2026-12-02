@@ -73,8 +73,9 @@ def read_search_result(
     PSM table (run x scan) is indexed `run.scan`, a precursor table (run x peptidoform x charge)
     `run.peptidecharge`. `.var` has the same columns whatever the software: `proteins`, `peptide`,
     `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy` and `contaminant` always,
-    and `rt`, `PEP`, `q_value`, `scan_num`, `missed_cleavages`, `score`, `expmass`, `calcmass` when
-    the rule names a source for them (`extra_columns` carries anything else). A quantity the
+    then `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,
+    `score`, `q_value` when the rule names a source for them (`extra_columns` carries anything
+    else). A quantity the
     engine writes to a separate wide table is read with `quantification_file`, described by the
     same rule document: Sage's `tmt.tsv` becomes the `.X` of `psm` (one observation per channel,
     `TMT126`, ...), its `lfq.tsv` a `peptide` modality, as `read_sage` builds them. Reporter-ion

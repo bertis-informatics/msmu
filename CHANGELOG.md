@@ -38,8 +38,9 @@ from git tags via setuptools-scm.
 
 - **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,
   `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant` always, then
-  `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`, `score`, `q_value` when the
-  engine provides them; any other vendor column comes with the new `extra_columns` argument of
+  `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,
+  `score`, `q_value` when the engine provides them; any other vendor column comes with the new
+  `extra_columns` argument of
   every `read_*` (Sage's `semi_enzymatic` is one). `read_maxquant` now writes `score` and flags a
   contaminant from the accession markers too, as the other readers do.
 - **The raw search table is no longer kept in `.varm["search_result"]`,** and `drop_search_result`

@@ -35,24 +35,25 @@ logger = get_logger(__name__)
 # transforms. The converter coerces a DataFrame passed directly (the ``read_*`` DataFrame-input API)
 # to polars at the read boundary (see ``_read_file``), so the transforms always receive polars.
 
-# The ``.var`` columns every reader writes, in this order, whatever the engine: the identification
-# columns first, then the optional ones an engine provides. A column outside this vocabulary (an
-# engine's own, carried with ``extra_columns``) follows them.
+# The ``.var`` columns every reader writes, in this order, whatever the engine: the eight columns
+# every reader has, then the ones an engine provides, so the first eight positions are the same in
+# every table. A column outside this vocabulary (an engine's own, carried with ``extra_columns``)
+# follows them.
 VAR_COLUMNS_IN_ORDER: tuple[str, ...] = (
     "proteins",
-    "engine_protein_group",
     "peptide",
     "stripped_peptide",
     "filename",
-    "scan_num",
     "charge",
     "peptide_length",
+    "decoy",
+    "contaminant",
+    "engine_protein_group",
+    "scan_num",
     "missed_cleavages",
     "expmass",
     "calcmass",
     "rt",
-    "decoy",
-    "contaminant",
     "PEP",
     "score",
     "q_value",

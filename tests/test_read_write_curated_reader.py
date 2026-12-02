@@ -171,14 +171,14 @@ def test_optional_columns_are_present_only_when_the_curation_maps_them():
         "peptide",
         "stripped_peptide",
         "filename",
-        "scan_num",
         "charge",
         "peptide_length",
+        "decoy",
+        "contaminant",
+        "scan_num",
         "missed_cleavages",
         "expmass",
         "calcmass",
-        "decoy",
-        "contaminant",
         "score",
     ]
     assert psm.var["scan_num"].tolist() == [11, 12, 13]
