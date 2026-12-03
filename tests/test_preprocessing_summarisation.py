@@ -692,7 +692,7 @@ def test_rollups_run_without_pep_and_count_columns():
     mdata = mm.pp.to_protein(mm.pp.infer_protein(mdata))
     protein = mdata["protein"]
     assert protein.var_names.tolist() == ["P1", "P2", "P3", "decoy_P9"]
-    assert protein.var.columns.tolist() == ["count_stripped_peptide", "decoy"]
+    assert protein.var.columns.tolist() == ["count_stripped_peptide", "decoy", "peptide_type"]
     assert protein.var["decoy"].tolist() == [0, 0, 0, 1]
     np.testing.assert_array_equal(protein.X, [[2.0, 5.0, 7.0, 9.0]])
 
@@ -723,3 +723,46 @@ def test_to_protein_drops_shared_peptides_without_the_deprecated_filter_function
     # The shared peptide is left out of the rollup only; the peptide modality keeps it and gets no mask.
     assert mdata["peptide"].n_vars == 3
     assert "filter" not in mdata["peptide"].varm
+
+
+def _inferred_peptides_with_a_shared_one():
+    import msmu as mm
+    from anndata import AnnData
+    from mudata import MuData
+
+    peptides = ["AA", "BB", "CC"]
+    identifications = pd.DataFrame(
+        {"peptide": peptides, "stripped_peptide": peptides, "proteins": ["P1", "P2", "P1;P2"]},
+        index=[f"psm_{position}" for position in range(3)],
+    )
+    psm = AnnData(X=np.array([[1.0, 3.0, 5.0]]), obs=pd.DataFrame(index=["sample"]), var=identifications)
+    return mm.pp.infer_protein(mm.pp.to_peptide(MuData({"psm": psm})))
+
+
+def test_to_protein_keeps_the_shared_peptides_as_rows_of_their_own():
+    import msmu as mm
+
+    mdata = mm.pp.to_protein(_inferred_peptides_with_a_shared_one(), shared_peptide="keep")
+
+    protein = mdata["protein"]
+    assert protein.var_names.tolist() == ["P1", "P1;P2", "P2"]
+    assert protein.var["peptide_type"].tolist() == ["unique", "shared", "unique"]
+    np.testing.assert_array_equal(protein.X, [[1.0, 5.0, 3.0]])
+    # The unique rows are the default result, reachable from a kept one with the ordinary filter.
+    unique_only = mm.pp.filter(mdata, modality="protein", on="var", column="peptide_type", keep="eq", value="unique")
+    assert unique_only["protein"].var_names.tolist() == ["P1", "P2"]
+
+
+def test_to_protein_carries_peptide_type_when_it_discards_the_shared_peptides():
+    import msmu as mm
+
+    protein = mm.pp.to_protein(_inferred_peptides_with_a_shared_one())["protein"]
+
+    assert protein.var["peptide_type"].tolist() == ["unique", "unique"]
+
+
+def test_to_protein_refuses_an_unknown_shared_peptide_policy():
+    import msmu as mm
+
+    with pytest.raises(ValueError, match="shared_peptide should be 'discard' or 'keep'"):
+        mm.pp.to_protein(_inferred_peptides_with_a_shared_one(), shared_peptide="razor")

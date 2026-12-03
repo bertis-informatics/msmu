@@ -21,21 +21,42 @@ Protein inference in `msmu` is performed through a series of incremental refinem
 
 A `MuData` that has:
 
-- A `peptide` modality containing `.var["stripped_peptide"]` and `.var["proteins"]` (semicolon-separated accessions per peptide). Decoy peptides (`.var["decoy"] == 1`) are inferred separately.
+- A `peptide` modality containing `.var["stripped_peptide"]` and `.var["proteins"]` (semicolon-separated accessions per peptide), as [`to_peptide`](../reference/pp/to_peptide.md) writes it. Decoy peptides (`.var["decoy"] == 1`) are inferred separately.
 
 ## Run protein inference
 
-Only the `MuData` is required; the reader's own column names are the defaults.
+Only the `MuData` is required.
 
 ```python
 mdata = mm.pp.infer_protein(mdata)
 ```
 
-Optional arguments:
+## Use the engine's own protein groups
 
-- `modality` (default `"peptide"`) — modality holding the peptide-level data.
-- `protein_colname` (default `"proteins"`) — `.var` column with the semicolon-delimited accessions.
-- `peptide_colname` (default `"stripped_peptide"`) — `.var` column with the peptide sequence.
+When the search engine reported protein groups and the reader carried them as
+`.var["engine_protein_group"]` (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`, FragPipe
+`Protein`; see [Data](data.md)), `method="engine"` takes them as they are instead of inferring:
+
+```python
+mdata = mm.pp.infer_protein(mdata, method="engine")
+```
+
+No accession is removed and no groups are merged; the engine's string becomes `protein_group`.
+This is the route for a DIA-NN report without decoys, where the identification q-values cannot be
+estimated but the engine's groups can still be used. Sage and DelPi report no protein groups.
+
+## Which peptides are unique
+
+Both methods mark a peptide `unique` when no other protein group's members are a strict subset
+of its group's members, and `shared` otherwise: a smaller group then explains its peptides as well.
+The rule reads the group strings alone, so it gives the same answer whoever made the groups.
+
+| Groups | `peptide_type` |
+|---|---|
+| parsimony `A,B`, `C` and the shared row `A,B;C` | unique, unique, shared |
+| DIA-NN `P1` and `P1;P2` | unique, shared (`P1` alone explains the second row) |
+| MaxQuant or FragPipe razor proteins | all unique: one protein per PSM, no row contains another |
+| DIA-NN `P1;P2` and `P2;P3` with neither `P1`, `P2` nor `P3` | both unique: they overlap without one containing the other |
 
 !!! note "PTM workflows infer proteins on the global dataset only"
 
@@ -51,16 +72,21 @@ Optional arguments:
 
 A `MuData` with:
 
-- `mdata["peptide"].var["protein_group"]`: Newly inferred protein group. `,` joins the members of
-  one group (`A,B`); `;` separates the groups a shared peptide belongs to (`A,B;C`).
-- `mdata["peptide"].var["peptide_type"]`: `unique` when the peptide belongs to one group, `shared`
-  when it spans several. [`to_protein`](../reference/pp/to_protein.md) uses the unique peptides.
+- `mdata["peptide"].var["protein_group"]`: the protein group. Under parsimony `,` joins the members
+  of one group (`A,B`) and `;` separates the groups a shared peptide belongs to (`A,B;C`); under
+  `method="engine"` it is the engine's own string.
+- `mdata["peptide"].var["peptide_type"]`: `unique` or `shared`, by the rule above.
+  [`to_protein`](../reference/pp/to_protein.md) rolls up the unique peptides by default, every
+  group with `shared_peptide="keep"`.
 - Decoy peptides get both from their own inference.
 
 Output `MuData` also contains the target mapping inside `.uns`
 
 - `mdata.uns["peptide_map"]`: peptide → protein group mapping.
-- `mdata.uns["protein_map"]`: per-protein mapping with flags for `indistinguishable/subset/subsumable` status.
+- `mdata.uns["protein_map"]`: accession → protein group; under parsimony with flags for the
+  `indistinguishable/subset/subsumable` status, under `method="engine"` one row per accession and
+  protein group it belongs to. A group the engine wrote for shared peptides (`P1;P2` beside `P1`)
+  is in `peptide_map` only.
 
 <a id="citation"></a>
 

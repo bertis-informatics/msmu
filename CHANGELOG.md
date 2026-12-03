@@ -23,6 +23,16 @@ from git tags via setuptools-scm.
   reports one next to the accessions (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`,
   FragPipe `Protein`; a rule document's `protein_assignment` column), parsed like `proteins`.
   `to_peptide` carries it to the peptide modality.
+- **`mm.pp.infer_protein(method="engine")` uses the engine's protein groups as they are.**
+  `engine_protein_group` becomes `protein_group` with no accession removed and no groups merged,
+  the route for a DIA-NN report without decoys. `protein_map` lists an accession with its protein
+  groups; a group the engine wrote for shared peptides (`P1;P2` beside `P1`) stays in
+  `peptide_map`, so `adjust_ptm_by_protein` divides a site by a protein group whether those
+  peptides were kept or discarded. The default, `method="parsimony"`, is unchanged.
+- **`mm.pp.to_protein(shared_peptide="keep")` rolls up every protein group.** The shared peptides
+  become rows of their own, named by their group string; the default, `"discard"`, rolls up the
+  unique peptides as before. The protein `.var` now carries `peptide_type` either way, so a kept
+  result is reduced to the unique rows with `mm.pp.filter`.
 - **`mm.pp.filter` filters in one call.** It evaluates one condition on `.var`, `.obs`, a
   `.varm` or `.obsm` table, or a layer (per cell, `on="layers"`) and removes what fails it;
   `include_decoy=False` keeps the decoys. The provenance log records the condition.
@@ -50,6 +60,15 @@ from git tags via setuptools-scm.
   `DeprecationWarning` and otherwise behave as before; use `mm.pp.filter`.
 - **`mm.utils.reindex_obs` is deprecated.** It emits a `DeprecationWarning`; use `set_index` of
   `add_meta` or `apply_sdrf_to_obs`.
+- **`peptide_type` is decided by one rule for every protein group.** A peptide is `shared` when
+  another group's members are a strict subset of its group's, `unique` otherwise. On parsimony's
+  own output this is the former `;` test, so nothing changes there; it also classifies an engine's
+  groups (a DIA-NN row beside the smaller row that explains it is `shared`). The protein `.var`
+  gains `peptide_type`, so a history recorded with an earlier version fails its output-hash check
+  at `to_protein`; replay it with `verify=False`.
+- **`infer_protein`'s `modality`, `protein_colname` and `peptide_colname` arguments are
+  deprecated.** The peptide modality and its `stripped_peptide` and `proteins` columns are fixed;
+  passing them emits a `DeprecationWarning` and otherwise behaves as before.
 - **Decoys are `.var` rows next to the targets.** Readers keep them in `.var` (`decoy == 1`)
   instead of `.uns["decoy"]`, so filters and rollups treat them like targets. `.uns["decoy"]` in
   older files is no longer read.

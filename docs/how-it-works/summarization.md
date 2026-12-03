@@ -125,7 +125,14 @@ Details are provided in the [Protein inference](inference.md) section. Briefly:
 - `protein_group` contains the inferred proteins for each peptide.
 - `peptide_type` indicates whether a peptide is "unique" or "shared".
 
-Only "unique" peptides are used for protein group intensity aggregation; "shared" peptides are excluded.
+By default (`shared_peptide="discard"`) only "unique" peptides are rolled up, so every protein row
+is a group with evidence of its own. `shared_peptide="keep"` rolls up every `protein_group`, the
+shared peptides as rows named by their group string (`A,B;C`; an engine's `P1;P2` with
+`infer_protein(method="engine")`), which gives the engine's own protein table its shape. Either way
+the protein `.var` carries `peptide_type`, so a kept result is reduced to the unique rows with
+`mm.pp.filter(mdata, modality="protein", on="var", column="peptide_type", keep="eq", value="unique")`.
+q-values are estimated over the rows returned. [`adjust_ptm_by_protein`](../reference/pp/adjust_ptm_by_protein.md)
+and `select_repr_protein` expect rows of unique peptides, so filter a kept result before them.
 
 As in peptide-level aggregation, protein group level `PEP` and `q-value` are computed when possible.
 

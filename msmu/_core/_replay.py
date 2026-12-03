@@ -249,6 +249,11 @@ def _plan(history, sources, verify, *, check_files=True):
             # Histories recorded while readers kept the raw table and before extra_columns.
             parameters.pop("drop_search_result", None)
             parameters.setdefault("extra_columns", None)
+        if func.__name__ == "to_protein" and "_shared_peptide" in parameters:
+            # Histories recorded while the argument was private.
+            parameters["shared_peptide"] = parameters.pop("_shared_peptide")
+        if func.__name__ == "infer_protein":
+            parameters.setdefault("method", "parsimony")  # Histories recorded before method.
         signature = inspect.signature(func)
         unknown = parameters.keys() - signature.parameters.keys()
         missing = signature.parameters.keys() - parameters.keys()

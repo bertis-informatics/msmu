@@ -46,6 +46,30 @@ def _to_protein(read, rank_method: str) -> md.MuData:
     return mm.pp.to_protein(mm.pp.infer_protein(peptide), top_n=3, rank_method=rank_method)
 
 
+def test_protein_history_recorded_with_the_private_shared_peptide_name_still_replays():
+    from msmu._provenance import get_log
+
+    original = _to_protein(_read_dda, "median_intensity")
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "to_protein":
+            event["parameters"]["_shared_peptide"] = event["parameters"].pop("shared_peptide")
+
+    assert compute_hash(mm.pv.replay(history, verify=True)) == compute_hash(original)
+
+
+def test_protein_history_recorded_before_infer_protein_had_a_method_still_replays():
+    from msmu._provenance import get_log
+
+    original = _to_protein(_read_dda, "median_intensity")
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "infer_protein":
+            del event["parameters"]["method"]
+
+    assert compute_hash(mm.pv.replay(history, verify=True)) == compute_hash(original)
+
+
 # checkpoint name -> (modality the resumed workflow filters, how to build the checkpoint)
 CHECKPOINTS = {
     "dia to_peptide": ("peptide", lambda: _to_peptide(_read_dia)),
