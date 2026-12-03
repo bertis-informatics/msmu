@@ -638,6 +638,21 @@ def test_apb_curation_selects_the_variant_by_version_or_header():
 
 
 @requires_apb
+def test_apb_curation_takes_the_acquisition_from_the_catalog_when_the_rule_says_unknown():
+    """A DIA-NN 1.9 report (no ``PG.TopN``, no ``Decoy``, ``PG.Normalised`` present) fits the
+    ``v1_8`` rule, whose signature declares the acquisition ``unknown``; the catalog assigns that
+    rule to DIA alone, so the curation says ``dia`` like ``read_diann`` does."""
+    from msmu._read_write._apb_curation import apb_curation
+
+    header = [column for column in _diann_header() if column not in ("PG.TopN", "Decoy")] + ["PG.Normalised"]
+    curation = apb_curation("diann", header)
+
+    assert curation.rule_path == "diann/v1_8/rules.json"
+    assert curation.software_version_pattern == r"^1\.[89](\.|$)"
+    assert curation.acquisition == "dia"
+
+
+@requires_apb
 def test_apb_maxquant_evidence_carries_no_engine_protein_group():
     """apb2's MaxQuant rule assigns proteins from proteinGroups.txt's ``Protein IDs`` and falls back
     to evidence.txt's ``Proteins``; evidence.txt read alone would carry the accessions twice."""
