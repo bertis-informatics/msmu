@@ -1,6 +1,4 @@
-import os
 import re
-import warnings
 from collections import defaultdict, deque
 from collections.abc import Iterable
 from typing import Literal, TypedDict
@@ -13,6 +11,7 @@ import scipy.sparse as sp
 from .._core._provenance import log_provenance
 from .._utils._mudata import copy_mudata
 from .._utils._anndata import _get_target_feature_mask, _require_columns
+from .._utils._deprecation import warn_deprecated
 from .._utils._pandas import split_delimited_strings
 from ..logging_utils import get_logger
 
@@ -34,10 +33,6 @@ InferenceMethod = Literal["parsimony", "engine"]
 # groups of a shared peptide with ";"; an engine's own string is split the same way, whatever its
 # separator means there.
 _GROUP_MEMBER_SEPARATORS = re.compile(r"[;,]")
-
-# A deprecation warning is attributed to the first frame outside msmu's own files, so it points at
-# the caller's line however many frames the provenance decorator puts in between.
-_MSMU_PACKAGE_DIRECTORY = os.path.join(os.path.dirname(os.path.dirname(__file__)), "")
 
 
 class Mapping(TypedDict):
@@ -130,11 +125,9 @@ def _resolve_deprecated_argument(name: str, value: str | None, default: str) -> 
     """The argument's value for this release, with a warning when the caller still passes it."""
     if value is None:
         return default
-    warnings.warn(
+    warn_deprecated(
         f"infer_protein's {name} argument is deprecated and will be removed: the peptide modality and its "
-        f"'{PEPTIDE_COLUMN}' and '{PROTEIN_COLUMN}' columns are fixed.",
-        DeprecationWarning,
-        skip_file_prefixes=(_MSMU_PACKAGE_DIRECTORY,),
+        f"'{PEPTIDE_COLUMN}' and '{PROTEIN_COLUMN}' columns are fixed."
     )
     return value
 

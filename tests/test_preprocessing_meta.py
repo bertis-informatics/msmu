@@ -266,3 +266,51 @@ def test_add_meta_set_index_rejects_unmatched_and_repeated_names():
 def test_add_meta_set_index_names_a_column_missing_from_obs():
     with pytest.raises(ValueError, match=r"set_index 'donor' is not a column of psm\.obs"):
         mm.pp.add_meta(_make_mdata(["run_1", "run_2"]), _SAMPLE_METADATA, metadata_on="run", set_index="donor")
+
+
+def test_add_meta_set_index_stores_numeric_and_categorical_names_as_strings():
+    """AnnData keeps the index type it is given: h5mu turns a number into a string and keeps a category."""
+    obs = pd.DataFrame({"donor": pd.Categorical(["D1", "D2"])}, index=["run_1", "run_2"])
+    mdata = MuData({"psm": AnnData(X=np.ones((2, 1)), obs=obs, var=pd.DataFrame(index=["f1"]))})
+    metadata = pd.DataFrame({"run": ["run_1", "run_2"], "sample_number": [101, 102]})
+
+    numbered = mm.pp.add_meta(mdata, metadata, metadata_on="run", set_index="sample_number")
+    by_donor = mm.pp.add_meta(mdata, metadata, metadata_on="run", set_index="donor")
+
+    assert numbered["psm"].obs_names.tolist() == ["101", "102"]
+    assert numbered.obs_names.tolist() == ["101", "102"]
+    assert by_donor.obs_names.tolist() == ["D1", "D2"]
+    assert not isinstance(by_donor["psm"].obs_names, pd.CategoricalIndex)
+
+
+def test_add_meta_set_index_names_whole_numbers_without_a_decimal_point(tmp_path):
+    """A blank cell in a row of no sample makes the reader return the whole column as floats."""
+    metadata_path = tmp_path / "samples.csv"
+    metadata_path.write_text("run,sample_number\nrun_1,101\nrun_2,102\nrun_3,\n")
+
+    out = mm.pp.add_meta(_make_mdata(["run_1", "run_2"]), metadata_path, metadata_on="run", set_index="sample_number")
+
+    assert out["psm"].obs_names.tolist() == ["101", "102"]
+    assert out.obs_names.tolist() == ["101", "102"]
+
+
+@pytest.mark.parametrize(
+    ("protein_obs_names", "protein_samples", "message"),
+    [
+        (["run_1", "run_2"], ["A", "C"], "gives observation 'run_2' different names across modalities"),
+        (["run_9", "run_2"], ["A", "B"], "gives the name 'A' to both 'run_1' and 'run_9'"),
+    ],
+)
+def test_add_meta_set_index_rejects_names_that_disagree_across_modalities(protein_obs_names, protein_samples, message):
+    psm_obs = pd.DataFrame({"sample": ["A", "B"]}, index=["run_1", "run_2"])
+    protein_obs = pd.DataFrame({"sample": protein_samples}, index=protein_obs_names)
+    mdata = MuData(
+        {
+            "psm": AnnData(X=np.ones((2, 1)), obs=psm_obs, var=pd.DataFrame(index=["f1"])),
+            "protein": AnnData(X=np.ones((2, 1)), obs=protein_obs, var=pd.DataFrame(index=["p1"])),
+        }
+    )
+    batch_metadata = pd.DataFrame({"batch": ["B1", "B2"]}, index=["run_1", "run_2"])
+
+    with pytest.raises(ValueError, match=message):
+        mm.pp.add_meta(mdata, batch_metadata, set_index="sample")

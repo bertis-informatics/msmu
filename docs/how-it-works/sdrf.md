@@ -150,7 +150,8 @@ mm.pp.apply_sdrf_to_obs(mdata, set_index="characteristics[organism]")
 # ValueError: set_index 'characteristics[organism]' is not unique across psm.obs; cannot index.
 
 mm.pp.apply_sdrf_to_obs(mdata, set_index="comment[data file]")
-# ValueError: set_index 'comment[data file]' is not a column of psm.obs.
+# ValueError: set_index 'comment[data file]' is not a column of psm.obs; it must be a projected SDRF column
+# (projectable, and named in columns when given) or an .obs column.
 ```
 
 On a multi-plex experiment, project and rename **after** [`split_tmt()`](../reference/pp/split_tmt.md), not before. The split
@@ -254,6 +255,8 @@ TMT131  TMT131     treat          3
 
 `set_index` renames the samples after the join, with the same rules as in `apply_sdrf_to_obs`:
 the column may come from the table or from `.obs`, and its values must be filled and unique.
+The old index is not kept as a column, unless it is joined to a table column (`metadata_on` without
+`obs_columns`).
 
 Every column of the table lands on `.obs` (and on the `MuData`-level `mdata.obs`). Matching is exact
 and there is no projectability rule — it is a plain join, so the table must already be one row per

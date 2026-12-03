@@ -50,8 +50,9 @@ def add_meta(
         metadata_on: Metadata join column; `None` uses its index. A sequence must contain exactly one key.
         match_columns: Alias of `metadata_on`; cannot be supplied together with it.
         obs_columns: Join column in each modality `.obs`; `None` uses each observation index. A sequence must contain exactly one key.
-        set_index: After joining, replace ``.obs.index`` with this column's values (a metadata or `.obs` column).
-            Must be filled and unique across `.obs`. Default `None` keeps the index.
+        set_index: After joining, replace ``.obs.index`` with the values of this column, as strings (a metadata
+            or `.obs` column). Must be filled and unique across `.obs`. The old index is not kept as a column,
+            unless it is joined to one (`metadata_on` without `obs_columns`). Default `None` keeps the index.
         validate_sdrf: Validate SDRF input when using SDRF format.
         skip_ontology: Skip ontology checks during SDRF validation.
 
@@ -90,7 +91,7 @@ def add_meta(
         obs_key=obs_key,
     )
     if set_index is not None:
-        _set_obs_names_from_column(out, set_index)
+        _set_obs_names_from_column(out, set_index, allowed_columns_description="a column of the metadata or of .obs")
     return out
 
 
@@ -209,8 +210,9 @@ def apply_sdrf_to_obs(
             override (a list forces a `"_"`-joined composite key).
         columns: SDRF column(s) to project. Default `None` projects every projectable column;
             naming a non-projectable column raises instead of skipping it.
-        set_index: After projection, replace ``.obs.index`` with this SDRF column's values.
-            Must be projectable and unique across `.obs`. Default `None` keeps the index.
+        set_index: After projection, replace ``.obs.index`` with the values of this column, as strings: a
+            projected SDRF column or a column already in `.obs`. Must be filled and unique across `.obs`.
+            Default `None` keeps the index.
         order_obs: Reorder every modality's `.obs`, and the global `.obs`, to the SDRF row order: each
             observation takes the position of the first SDRF row carrying its match key, and
             observations absent from the SDRF follow the matched ones in their current order
@@ -276,28 +278,53 @@ def apply_sdrf_to_obs(
             "/ SDRF columns not lining up. Inspect obs vs uns['sdrf'] and decide."
         )
     if set_index is not None:
-        _set_obs_names_from_column(out, set_index)
+        _set_obs_names_from_column(
+            out,
+            set_index,
+            allowed_columns_description=(
+                "a projected SDRF column (projectable, and named in columns when given) or an .obs column"
+            ),
+        )
     return out
 
 
-def _set_obs_names_from_column(mdata: MuData, column: str) -> None:
+def _set_obs_names_from_column(mdata: MuData, column: str, *, allowed_columns_description: str) -> None:
     """Rename the observations of every modality to the values of its `.obs` ``column``, in place.
+
+    The names are stored as strings, as AnnData expects (a numeric index would come back from h5mu as
+    strings, a categorical one would stay categorical). Whole numbers a blank cell turned into floats are
+    named by their integers ("101", not "101.0"). An observation must take the same name in every modality
+    and no two observations the same name, so the global `.obs` maps one to one onto the new names.
 
     Setting ``obs_names`` relabels the DataFrames in obsm too (the obs filter in ``obsm["filter"]``,
     PCA scores), which keep their own copy of the labels. The global `.obs` takes the same new names
-    before it is rebuilt, so its columns stay on their samples.
+    before it is rebuilt, so its columns stay on their samples. ``allowed_columns_description`` says, in
+    the error for a missing column, where the column may come from.
     """
     new_name_by_old_name: dict[str, str] = {}
+    old_name_by_new_name: dict[str, str] = {}
     for mod_name, adata in mdata.mod.items():
         if column not in adata.obs.columns:
-            raise ValueError(f"set_index '{column}' is not a column of {mod_name}.obs.")
-        new_obs_names = pd.Index(adata.obs[column])
-        if new_obs_names.isna().any():
+            raise ValueError(
+                f"set_index '{column}' is not a column of {mod_name}.obs; it must be {allowed_columns_description}."
+            )
+        if adata.obs[column].isna().any():
             raise ValueError(f"set_index '{column}' has unmatched (NaN) values in {mod_name}.obs; cannot index.")
+        new_obs_names = pd.Index(adata.obs[column].convert_dtypes().astype(str)).rename(None)
         if new_obs_names.has_duplicates:
             raise ValueError(f"set_index '{column}' is not unique across {mod_name}.obs; cannot index.")
-        new_name_by_old_name.update(zip(adata.obs_names, new_obs_names))
-        adata.obs_names = new_obs_names.rename(None)
+        for old_name, new_name in zip(adata.obs_names, new_obs_names):
+            if new_name_by_old_name.setdefault(old_name, new_name) != new_name:
+                raise ValueError(
+                    f"set_index '{column}' gives observation '{old_name}' different names across modalities "
+                    f"('{new_name_by_old_name[old_name]}' and '{new_name}' in {mod_name}); cannot index."
+                )
+            if old_name_by_new_name.setdefault(new_name, old_name) != old_name:
+                raise ValueError(
+                    f"set_index '{column}' gives the name '{new_name}' to both '{old_name_by_new_name[new_name]}' "
+                    f"and '{old_name}' ({mod_name}) across modalities; cannot index."
+                )
+        adata.obs_names = new_obs_names
     mdata.obs.index = mdata.obs.index.map(new_name_by_old_name)
     refresh_global_obs(mdata)
 
