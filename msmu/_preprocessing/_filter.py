@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-import warnings
 from typing import Literal
 
 import numpy as np
@@ -10,26 +8,19 @@ from anndata import AnnData
 from mudata import MuData
 
 from .._utils._anndata import DECOY_COLUMN, _get_target_feature_mask
+from .._utils._deprecation import warn_deprecated
 from .._utils._mudata import copy_mudata, get_anndata_mod, replace_modality
 from .._core._provenance import log_provenance
 from ..logging_utils import get_logger
 
 logger = get_logger(__name__)
 
-# A deprecation warning is attributed to the first frame outside msmu's own files, so it points at
-# the caller's line however many frames the provenance decorator puts in between.
-_MSMU_PACKAGE_DIRECTORY = os.path.join(os.path.dirname(os.path.dirname(__file__)), "")
-
 # numpy dtype kinds of a string matrix: object (as an h5mu file returns strings), unicode and bytes.
 _STRING_DTYPE_KINDS = frozenset("OUS")
 
 
 def _warn_deprecated_filter_function(function_name: str) -> None:
-    warnings.warn(
-        f"{function_name} is deprecated; use msmu.pp.filter instead.",
-        DeprecationWarning,
-        skip_file_prefixes=(_MSMU_PACKAGE_DIRECTORY,),
-    )
+    warn_deprecated(f"{function_name} is deprecated; use msmu.pp.filter instead.")
 
 
 @log_provenance

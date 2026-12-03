@@ -528,6 +528,11 @@ def test_apply_sdrf_set_index_keeps_earlier_global_obs_columns_on_their_samples(
     assert out.obs["batch"].tolist() == ["B1", "B2"]
 
 
+def test_apply_sdrf_set_index_on_an_unprojected_column_says_it_must_be_projected():
+    with pytest.raises(ValueError, match=r"not a column of psm\.obs; it must be a projected SDRF column"):
+        mm.pp.apply_sdrf_to_obs(_tmt_mdata_with_sdrf(), set_index="comment[fraction identifier]")
+
+
 def test_apply_sdrf_named_nonfunctional_column_raises():
     with pytest.raises(ValueError, match="not a function"):
         mm.pp.apply_sdrf_to_obs(_tmt_mdata_with_sdrf(), columns="comment[fraction identifier]")

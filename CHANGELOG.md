@@ -60,6 +60,8 @@ from git tags via setuptools-scm.
   `DeprecationWarning` and otherwise behave as before; use `mm.pp.filter`.
 - **`mm.utils.reindex_obs` is deprecated.** It emits a `DeprecationWarning`; use `set_index` of
   `add_meta` or `apply_sdrf_to_obs`.
+- **`apply_sdrf_to_obs(set_index=...)` always stores the sample names as strings.** It raises an
+  error when the modalities would name the samples differently.
 - **`peptide_type` is decided by one rule for every protein group.** A peptide is `shared` when
   another group's members are a strict subset of its group's, `unique` otherwise. On parsimony's
   own output this is the former `;` test, so nothing changes there; it also classifies an engine's
