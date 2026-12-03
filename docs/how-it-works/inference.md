@@ -9,7 +9,7 @@ Protein inference in `msmu` is performed through a series of incremental refinem
 1. **Construct initial peptide-protein graph**  
    A initial graph explaining peptide-protein relationships is constructed.
 2. **Merge indistinguishable proteins**<br>
-   Proteins associated with identical sets of peptides are merged into a single protein group. The protein group is named as a comma-separated list of members.
+   Proteins associated with identical sets of peptides are merged into a single protein group. The protein group is named as a comma-separated list of members (`A,B`).
 3. **Collapse subsettable proteins**<br>
    If the peptide set of one protein group is a strict subset of another, protein with smaller peptide set is reassigned to the protein group that has larger peptide set.
 4. **Resolve subsumable proteins**<br>
@@ -51,8 +51,10 @@ Optional arguments:
 
 A `MuData` with:
 
-- `mdata["peptide"].var["protein_group"]`: Newly inferred protein group
-- `mdata["peptide"].var["peptide_type"]`: Peptide type (`unique` or `shared`).
+- `mdata["peptide"].var["protein_group"]`: Newly inferred protein group. `,` joins the members of
+  one group (`A,B`); `;` separates the groups a shared peptide belongs to (`A,B;C`).
+- `mdata["peptide"].var["peptide_type"]`: `unique` when the peptide belongs to one group, `shared`
+  when it spans several. [`to_protein`](../reference/pp/to_protein.md) uses the unique peptides.
 - Decoy peptides get both from their own inference.
 
 Output `MuData` also contains the target mapping inside `.uns`

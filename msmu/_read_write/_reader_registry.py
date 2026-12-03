@@ -4,7 +4,11 @@ import mudata as md
 import pandas as pd
 
 from ..logging_utils import get_logger
+from ._apb_curation import apb_curation, apb_quantity_curation, packaged_software
+from ._local_curation import local_curation, local_quantity_curation, shipped_software
 from ._base_reader import SearchResultDataFrameConverter
+from ._curated_reader import CuratedLongReader
+from ._curation import software_slug
 from ._diann import DiannReader
 from ._sage import LfqSageReader, TmtSageReader
 from ._maxquant import MaxTmtReader, MaxLfqReader, MaxQuantDataFrameConverter
@@ -17,12 +21,137 @@ from .._core._provenance import log_provenance
 logger = get_logger(__name__)
 
 
+def _as_file_list(identification_file: str | Path | list) -> list:
+    if isinstance(identification_file, list):
+        return identification_file
+    if isinstance(identification_file, (str, Path)):
+        return [identification_file]
+    raise ValueError("Argument identification_file should be a string, Path, or list of strings/Paths.")
+
+
+def _check_software_is_known(software: str) -> None:
+    """Refuse a software no rule document covers, naming the ones that are covered: the documents
+    msmu ships, and apb2's packaged rules when the optional dependency is installed."""
+    slug = software_slug(software)
+    if slug in shipped_software():
+        return
+    try:
+        packaged = packaged_software()
+    except ImportError as error:
+        raise ValueError(
+            f"no rule document for {software!r}: msmu ships documents for {shipped_software()}; "
+            'reading other software needs the optional dependency (pip install "msmu[apb]")'
+        ) from error
+    if slug not in packaged:
+        raise ValueError(
+            f"no rule document for {software!r}: msmu ships documents for {shipped_software()}, "
+            f"apb2 packages rules for {packaged}"
+        )
+
+
+@log_provenance(file_inputs=("identification_file", "quantification_file"))
+def read_search_result(
+    identification_file: str | Path | list,
+    software: str,
+    *,
+    quantification_file: str | Path | list | None = None,
+    version: str | None = None,
+    extra_columns: list[str] | None = None,
+) -> md.MuData:
+    """
+    Reads a search engine's long result table (one row per run and feature) with the columns a rule
+    document names, and returns a `MuData` object. Experimental: the result is verified against
+    `read_diann` and `read_sage` only, and the rule documents and their names may still change.
+
+    The column mapping comes from a rule document for `software`: one msmu ships (Sage
+    `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi), else apb2's with
+    apb-catalog's entries (DIA-NN, Spectronaut, AlphaDIA, ...; requires the optional dependency
+    `msmu[apb]`). It says which
+    column is the run, the peptide, the charge, the proteins, the decoy flag, the identification
+    scores and the quantity, so no engine-specific reader is needed. The table is read by msmu into
+    the long `psm` layout; APB's parser is not used, and the raw table is not kept in `.varm`. A
+    PSM table (run x scan) is indexed `run.scan`, a precursor table (run x peptidoform x charge)
+    `run.peptidecharge`. `.var` has the same columns whatever the software: `proteins`, `peptide`,
+    `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy` and `contaminant` always,
+    then `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,
+    `score`, `q_value` when the rule names a source for them (`extra_columns` carries anything
+    else). A quantity the
+    engine writes to a separate wide table is read with `quantification_file`, described by the
+    same rule document: Sage's `tmt.tsv` becomes the `.X` of `psm` (one observation per channel,
+    `TMT126`, ...), its `lfq.tsv` a `peptide` modality, as `read_sage` builds them. Reporter-ion
+    channels written into the identification table itself (MaxQuant's `Reporter intensity
+    corrected N`, FragPipe's `126`, `127N`, ...) are read without a second file.
+
+    Parameters:
+        identification_file: Path or URL to the vendor table (DIA-NN `report.parquet`, Spectronaut
+            report, Sage `results.sage.tsv`, ...), or a list of files.
+        software: The software that wrote the table (`'diann'`, `'spectronaut'`, `'alphadia'`,
+            `'sage'`, ...). Case and punctuation are ignored.
+        quantification_file: Path or URL to the engine's separate quantity table (Sage `tmt.tsv` or
+            `lfq.tsv`), or a list of files. Not for a table that carries its quantity itself.
+        version: The software version, when the header alone cannot tell the rule variants apart.
+        extra_columns: Vendor columns to carry into `.var` under their own names, beyond the
+            curated ones (for example `["Precursor.Mz", "Proteotypic"]`). A column the reader
+            already writes, such as `PEP`, is refused; a `/` in a name becomes `_`.
+
+    Returns:
+        A `MuData` object with the `psm` modality.
+    """
+    _check_software_is_known(software)
+    identification_files = _as_file_list(identification_file)
+    identification_file_, identification_df_ = SearchResultDataFrameConverter().convert(identification_files)
+
+    curation = local_curation(software, identification_df_.columns, version=version)
+    if curation is None:
+        curation = apb_curation(software, identification_df_.columns, version=version)
+    logger.info(
+        "Curated %s read with rule %s (%s)",
+        curation.software_name,
+        curation.rule_path,
+        curation.software_version_pattern,
+    )
+
+    quantification_file_, quantification_df_, quantity = None, None, None
+    if quantification_file is not None:
+        quantification_file_, quantification_df_ = SearchResultDataFrameConverter().convert(
+            _as_file_list(quantification_file)
+        )
+        quantity = local_quantity_curation(software, quantification_df_.columns, version=version)
+        if quantity is None:
+            quantity = apb_quantity_curation(software, quantification_df_.columns, version=version)
+        if not quantity.feature_key:
+            raise ValueError(
+                f"{quantity.rule_path} reads the quantity from columns of the identification table itself; "
+                "leave quantification_file out"
+            )
+        logger.info("Quantity table read with rule %s at level %s", quantity.rule_path, quantity.level)
+    else:
+        # Reporter-ion channels inside the identification table (MaxQuant, FragPipe) come from a
+        # channel document of the same software that declares no feature key.
+        embedded = local_quantity_curation(software, identification_df_.columns, version=version)
+        if embedded is not None and not embedded.feature_key:
+            quantification_file_, quantification_df_, quantity = identification_file_, identification_df_, embedded
+            logger.info("Quantity columns read from the identification table with rule %s", embedded.rule_path)
+
+    mdata = CuratedLongReader(
+        identification_file=identification_file_,
+        identification_df=identification_df_,
+        curation=curation,
+        extra_columns=extra_columns or (),
+        quantification_file=quantification_file_,
+        quantification_df=quantification_df_,
+        quantity=quantity,
+    ).read()
+    return mdata
+
+
+
 @log_provenance(file_inputs=("identification_file", "quantification_file"))
 def read_sage(
     identification_file: str | Path,
     label: Literal["tmt", "label_free"],
     quantification_file: str | Path | None = None,
-    drop_search_result: bool = False,
+    extra_columns: list[str] | None = None,
 ) -> md.MuData:
     """
     Reads Sage output and returns a `MuData` object.
@@ -32,7 +161,7 @@ def read_sage(
         label: Label for the Sage output (`'tmt'` or `'label_free'`).
         quantification_file: Path or URL to `tmt.tsv` (required for TMT) or `lfq.tsv`.
             Omit for an identification-only label-free import. A list of files is also accepted.
-        drop_search_result: If `True`, omit the raw search table from `.varm["search_result"]`.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
 
     Returns:
         A `MuData` object containing the Sage data.
@@ -76,7 +205,7 @@ def read_sage(
             identification_df=identification_df_,
             quantification_file=quantification_file_,
             quantification_df=quantification_df_,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns or (),
 
         )
     elif label == "label_free":
@@ -85,7 +214,7 @@ def read_sage(
             identification_df=identification_df_,
             quantification_file=quantification_file_,
             quantification_df=quantification_df_,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns or (),
         )
     else:
         raise ValueError("Argument label should be one of 'tmt', 'label_free'.")
@@ -98,7 +227,7 @@ def read_sage(
 @log_provenance(file_inputs=("identification_file",))
 def read_diann(
     identification_file: str | Path | list,
-    drop_search_result: bool = False,
+    extra_columns: list[str] | None = None,
     level: Literal["precursor", "protein_group"] = "precursor",
 ) -> md.MuData:
     """
@@ -111,7 +240,7 @@ def read_diann(
 
     Parameters:
         identification_file: Path or URL to `report.tsv`/`report.parquet`, or a list of files.
-        drop_search_result: If `True`, omit the raw search table from `.varm["search_result"]`.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
         level: Level of the output to read (`'precursor'` or `'protein_group'`).
             Note: `'protein_group'` is not yet implemented.
 
@@ -134,7 +263,7 @@ def read_diann(
     mdata = DiannReader(
         identification_file=identification_file_,
         identification_df=identification_df_,
-        drop_search_result=drop_search_result,
+        extra_columns=extra_columns or (),
     ).read()
     return mdata
 
@@ -144,7 +273,7 @@ def read_maxquant(
     identification_file: str | Path | list,
     label: Literal["tmt", "label_free"],
     acquisition: Literal["dda", "dia"],
-    drop_search_result: bool = False,
+    extra_columns: list[str] | None = None,
     _quantification: bool = True,
 ) -> md.MuData:
     """
@@ -154,7 +283,7 @@ def read_maxquant(
         identification_file: Path or URL to `evidence.txt`, or a list of files.
         label: Label type (`'tmt'` or `'label_free'`).
         acquisition: Acquisition method (`'dda'` or `'dia'`). Note: `'dia'` is not yet implemented.
-        drop_search_result: Whether to drop the raw search result after reading. Default is `False`.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
         _quantification: Whether to include quantification data. Default is `True`.
 
     Returns:
@@ -175,14 +304,14 @@ def read_maxquant(
         reader = MaxTmtReader(
             identification_file=identification_file_,
             identification_df=identification_df_,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns or (),
         )
     elif label == "label_free" and acquisition == "dda":
         reader = MaxLfqReader(
             identification_file=identification_file_,
             identification_df=identification_df_,
             _quantification=_quantification,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns or (),
         )
     elif label == "label_free" and acquisition == "dia":
         raise NotImplementedError("MaxQuant DIA reader is not yet implemented.")
@@ -202,6 +331,7 @@ def read_fragpipe(
     label: Literal["tmt", "label_free"],
     acquisition: Literal["dda", "dia"],
     quantification_file: str | Path | list | None = None,
+    extra_columns: list[str] | None = None,
 ) -> md.MuData:
     """
     Reads FragPipe output and returns a `MuData` object.
@@ -211,6 +341,7 @@ def read_fragpipe(
         label: Label type (`'tmt'` or `'label_free'`).
         acquisition: Acquisition method (`'dda'` or `'dia'`). Note: `'dia'` is not yet implemented.
         quantification_file: Path to `combined_modified_peptide.tsv` file(s) for LFQ intensities.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
             Omit for an identification-only LFQ import. TMT intensities are read from the PSM file.
 
     Returns:
@@ -240,6 +371,7 @@ def read_fragpipe(
         reader = TmtFragPipeReader(
             identification_file=identification_file_,
             identification_df=identification_df_,
+            extra_columns=extra_columns or (),
         )
     elif label == "label_free" and acquisition == "dda":
         if quantification_file is not None:
@@ -251,6 +383,7 @@ def read_fragpipe(
         reader = LfqFragPipeReader(
             identification_file=identification_file_,
             identification_df=identification_df_,
+            extra_columns=extra_columns or (),
             quantification_file=quantification_file_,
             quantification_df=quantification_df_,
         )
@@ -264,13 +397,13 @@ def read_fragpipe(
 
 
 @log_provenance(file_inputs=("identification_file",))
-def read_delpi(identification_file: str | Path, drop_search_result: bool = False) -> md.MuData:
+def read_delpi(identification_file: str | Path, extra_columns: list[str] | None = None) -> md.MuData:
     """
     Reads a DELPI output file and returns a `MuData` object.
 
     Parameters:
         identification_file: Path to the DELPI output file.
-        drop_search_result: If `True`, the raw search result is not stored in `.varm`.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
 
     Returns:
         A `MuData` object.
@@ -288,7 +421,7 @@ def read_delpi(identification_file: str | Path, drop_search_result: bool = False
     reader = DelpiReader(
         identification_file=identification_file_,
         identification_df=identification_df_,
-        drop_search_result=drop_search_result,
+        extra_columns=extra_columns or (),
     )
 
     mdata: md.MuData = reader.read()

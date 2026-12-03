@@ -1,0 +1,72 @@
+{
+  "schema_version": "0.11",
+  "file_version": "1",
+  "software_name": "FragPipe",
+  "software_version_pattern": "^(1[89]|2[0-9])\\.",
+  "hierarchy": "lfq",
+  "parameter_file": "required",
+  "tables": [
+    {
+      "input": {
+        "shape": "wide",
+        "extensions": [".tsv"]
+      },
+      "base": {
+        "defaults": {
+          "var": {"type": "string", "required": false, "per_feature": "first"},
+          "layers": {"encoding_mode": "numeric", "type": "number", "required": false}
+        },
+        "axis": {
+          "obs_keys": ["sample"]
+        },
+        "measurements": {
+          "primary_layer": "Intensity",
+          "repeated_cells": {"mode": "error"},
+          "layers": [
+            {"name": "Intensity", "source": "{sample} Intensity", "roles": ["abundance"], "missing_values": ["<=0"]},
+            {"name": "MaxLFQ_Intensity", "source": "{sample} MaxLFQ Intensity", "missing_values": ["<=0"]},
+            {"name": "Spectral_Count", "source": "{sample} Spectral Count"}
+          ]
+        },
+        "columns": {
+          "var": [
+            {"name": "Peptide_Sequence", "source": "Peptide Sequence", "required": true},
+            {"name": "Modified_Sequence", "source": "Modified Sequence", "required": true},
+            {"name": "Protein", "source": "Protein"},
+            {"name": "Protein_ID", "source": "Protein ID", "roles": ["fasta_accessions", "protein_assignment"]},
+            {"name": "Gene", "source": "Gene"},
+            {
+              "name": "ProForma_peptidoform",
+              "inputs": ["Modified_Sequence"],
+              "how": "proforma_sequence",
+              "case_sensitive": false,
+              "unknown_policy": "preserve"
+            },
+            {"name": "ProForma_peptide", "inputs": ["Modified_Sequence"], "how": "stripped_sequence"},
+            {"name": "apb_Decoy", "how": "unmarked"},
+            {"name": "apb_Contaminant", "how": "unmarked"}
+          ]
+        },
+        "sequence_syntax": {
+          "vendor_sequence": {
+            "parser": "token_regex",
+            "token_pattern": "^n\\[(?P<nterm>[^\\]]+)\\]|\\[(?P<residue>[^\\]]+)\\]",
+            "token_position": "after_residue"
+          }
+        },
+        "modification_map": {
+          "57.0215": "UNIMOD:4",
+          "15.9949": "UNIMOD:35",
+          "42.0106": "UNIMOD:1"
+        }
+      },
+      "levels": {
+        "peptidoform": {
+          "axis": {
+            "var_keys": ["ProForma_peptidoform"]
+          }
+        }
+      }
+    }
+  ]
+}

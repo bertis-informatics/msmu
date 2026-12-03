@@ -8,6 +8,21 @@ from git tags via setuptools-scm.
 
 ### Added
 
+- **`mm.read_search_result` reads any long search-result table a rule document describes
+  (experimental).** The column mapping comes from apb2's rule and apb-catalog's entries
+  (`pip install "msmu[apb]"`), or
+  from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
+  FragPipe `psm.tsv`, DelPi); msmu reads the file itself into `psm`, a PSM table indexed by run
+  and scan, a precursor table by run, peptide and charge, with the same `.var` columns whatever
+  the software and `extra_columns` for the rest. `quantification_file` reads a quantity the engine
+  writes separately (Sage `tmt.tsv` into the `psm` channels, Sage `lfq.tsv` and FragPipe
+  `combined_modified_peptide.tsv` into a `peptide` modality); TMT channels inside the table are
+  read without it. The result equals the engine-specific readers' on the DIA-NN tutorial report,
+  the Sage samples and MaxQuant, FragPipe and DelPi tables.
+- **Readers carry the engine's own protein group as `engine_protein_group`** when the engine
+  reports one next to the accessions (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`,
+  FragPipe `Protein`; a rule document's `protein_assignment` column), parsed like `proteins`.
+  `to_peptide` carries it to the peptide modality.
 - **`mm.pp.filter` filters in one call.** It evaluates one condition on `.var`, `.obs`, a
   `.varm` or `.obsm` table, or a layer (per cell, `on="layers"`) and removes what fails it;
   `include_decoy=False` keeps the decoys. The provenance log records the condition.
@@ -21,6 +36,16 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,
+  `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant` always, then
+  `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,
+  `score`, `q_value` when the engine provides them; any other vendor column comes with the new
+  `extra_columns` argument of
+  every `read_*` (Sage's `semi_enzymatic` is one). `read_maxquant` now writes `score` and flags a
+  contaminant from the accession markers too, as the other readers do.
+- **The raw search table is no longer kept in `.varm["search_result"]`,** and `drop_search_result`
+  is gone from `read_sage`, `read_diann`, `read_maxquant` and `read_delpi`. Objects and files are
+  smaller; the vendor columns you need come through `extra_columns`.
 - **`mm.pp.add_filter` and `mm.pp.apply_filter` are deprecated.** Both emit a
   `DeprecationWarning` and otherwise behave as before; use `mm.pp.filter`.
 - **`mm.utils.reindex_obs` is deprecated.** It emits a `DeprecationWarning`; use `set_index` of

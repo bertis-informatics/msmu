@@ -440,6 +440,30 @@ def test_peptide_and_protein_summarisation_share_tied_pep_policy():
     np.testing.assert_array_equal(mdata["protein"].var["q_value"], [0.4] * 6)
 
 
+def test_to_peptide_carries_the_engine_protein_group_the_reader_wrote():
+    import msmu as mm
+    from anndata import AnnData
+    from mudata import MuData
+
+    # Two PSMs of one peptide and one of another; the engine's group is constant per peptide.
+    ident = pd.DataFrame({
+        "peptide": ["AA", "AA", "BB"],
+        "stripped_peptide": ["AA", "AA", "BB"],
+        "proteins": ["P0;P1", "P0;P1", "P2"],
+        "engine_protein_group": ["P0", "P0", "P2"],
+        "PEP": [0.1, 0.2, 0.1],
+        "decoy": [0, 0, 0],
+    }, index=["psm_0", "psm_1", "psm_2"])
+    psm = AnnData(X=np.ones((1, 3)), obs=pd.DataFrame(index=["sample"]), var=ident)
+    peptide_var = mm.pp.to_peptide(MuData({"psm": psm}), calculate_q=False)["peptide"].var
+    assert peptide_var["engine_protein_group"].tolist() == ["P0", "P2"]
+
+    # An engine without inference writes no such column, and the peptide modality has none either.
+    psm = AnnData(X=np.ones((1, 3)), obs=pd.DataFrame(index=["sample"]), var=ident.drop(columns="engine_protein_group"))
+    peptide_var = mm.pp.to_peptide(MuData({"psm": psm}), calculate_q=False)["peptide"].var
+    assert "engine_protein_group" not in peptide_var.columns
+
+
 def test_to_peptide_keeps_the_sample_annotations_on_a_replaced_peptide_modality():
     # DDA LFQ: read_sage with the LFQ table creates the peptide modality up front, so to_peptide replaces it.
     # The rebuilt modality must carry the SDRF columns, which calls grouping by a sample annotation read

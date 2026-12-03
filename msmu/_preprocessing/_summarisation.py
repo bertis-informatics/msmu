@@ -553,7 +553,7 @@ class Scorer:
 # Columns a rollup carries up only when its input has them: without `PEP` there is no score (and
 # no q-value) to carry, without `count_psm` no count to sum, without `decoy` every row is a target.
 # Every other source column is required.
-OPTIONAL_IDENTIFICATION_SOURCE_COLUMNS: tuple[str, ...] = ("PEP", "count_psm", DECOY_COLUMN)
+OPTIONAL_IDENTIFICATION_SOURCE_COLUMNS: tuple[str, ...] = ("PEP", "count_psm", DECOY_COLUMN, "engine_protein_group")
 
 
 class Aggregator:
@@ -604,6 +604,7 @@ class Aggregator:
         aggregator._id_agg_dict = {
             aggregator._col_to_groupby: (aggregator._col_to_groupby, "first"),
             aggregator._protein_col: (aggregator._protein_col, "first"),
+            "engine_protein_group": ("engine_protein_group", "first"),
             "stripped_peptide": ("stripped_peptide", "first"),
             "count_psm": ("peptide", "count"),
             "PEP": ("PEP", Scorer.func(score_method)),

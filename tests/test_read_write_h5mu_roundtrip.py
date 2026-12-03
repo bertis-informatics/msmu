@@ -3,10 +3,9 @@
 Regression for the latent h5mu-serialisation bug found while building reader parity goldens. Two
 independent failure modes on the anndata-0.13 / pandas-3 stack:
 
-1. The raw search result kept in ``varm['search_result']`` preserves the search engine's original
-   column names, and MaxQuant's ``MS/MS Scan Number`` (like FragPipe's ``Observed M/Z``) contains a
-   ``/``, which h5py forbids as a dataset key -- so ``mdata.write_h5mu(...)`` raised on EVERY
-   MaxQuant read, null scan or not.
+1. A vendor column carried into ``.var`` with ``extra_columns`` keeps the engine's name, and
+   MaxQuant's ``MS/MS Scan Number`` (like FragPipe's ``Observed M/Z``) contains a ``/``, which h5py
+   forbids as a dataset key -- the reader writes it under an h5-safe name.
 2. The reader frames (polars -> pandas) carry pandas nullable / Arrow-backed string columns
    (including the obs/var index) that anndata refuses to write under ``infer_string=False`` unless
    ``anndata.settings.allow_write_nullable_strings`` is opted in.
@@ -22,7 +21,6 @@ import pandas as pd
 import pytest
 
 import msmu as mm
-from msmu._read_write._base_reader import SearchResultReader
 
 from _parity_helpers import assert_reader_mdata_equal
 
@@ -40,6 +38,7 @@ def _write_maxquant_tmt_file(path, scan_numbers) -> None:
             "Potential contaminant": [None] * n_rows,
             "Proteins": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(n_rows)],
             "Leading proteins": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(n_rows)],
+            "Leading razor protein": [f"sp|P{10000 + i}|X{i}_HUMAN" for i in range(n_rows)],
             "Sequence": [f"PEPTIDEK{i}" for i in range(n_rows)],
             "Modified sequence": [f"_PEPTIDEK{i}_" for i in range(n_rows)],
             "Length": [9] * n_rows,
@@ -49,6 +48,7 @@ def _write_maxquant_tmt_file(path, scan_numbers) -> None:
             SCAN_COLUMN: scan_numbers,
             "Retention time": [10.0 + i for i in range(n_rows)],
             "PEP": [0.001] * n_rows,
+            "Score": [100.0] * n_rows,
         }
     )
     for channel in range(1, PLEX + 1):
@@ -68,9 +68,9 @@ def test_read_maxquant_write_h5mu_round_trips(tmp_path, scan_numbers, case):
     source = tmp_path / "msms.txt"
     _write_maxquant_tmt_file(source, scan_numbers)
 
-    mdata = mm.read_maxquant(str(source), label="tmt", acquisition="dda")
+    mdata = mm.read_maxquant(str(source), label="tmt", acquisition="dda", extra_columns=[SCAN_COLUMN])
     assert mdata["psm"].shape == (PLEX, len(scan_numbers)), f"features lost before write ({case})"
-    assert "search_result" in mdata["psm"].varm, "search_result must be materialised in varm by default"
+    assert "search_result" not in mdata["psm"].varm, "the raw table is no longer kept"
 
     out = tmp_path / "out.h5mu"
     mdata.write_h5mu(str(out))  # must not raise: the production path is self-sufficient
@@ -81,49 +81,37 @@ def test_read_maxquant_write_h5mu_round_trips(tmp_path, scan_numbers, case):
     # .X (NaN-aware), obs/var names and every var column survive the round-trip.
     assert_reader_mdata_equal(restored, mdata)
 
-    # varm survived, and its "/"-bearing raw name was rewritten to an h5-safe form.
-    restored_search_result = restored["psm"].varm["search_result"]
-    assert not any("/" in str(col) for col in restored_search_result.columns)
-    assert "MS_MS Scan Number" in restored_search_result.columns
-    assert SCAN_COLUMN not in restored_search_result.columns
-
-
-def test_make_h5_safe_varm_columns_replaces_slash_but_keeps_values():
-    """"/"-bearing names are rewritten; "/"-free names and all values are untouched."""
-    search_result_df = pd.DataFrame(
-        {
-            "MS/MS Scan Number": [1, 2],
-            "Observed M/Z": [3.0, 4.0],
-            "clean": ["a", "b"],
-        }
-    )
-    out = SearchResultReader._make_h5_safe_varm_columns(search_result_df)
-
-    assert list(out.columns) == ["MS_MS Scan Number", "Observed M_Z", "clean"]
-    assert out["MS_MS Scan Number"].tolist() == [1, 2]
-    assert out["clean"].tolist() == ["a", "b"]
-
-
-def test_make_h5_safe_varm_columns_disambiguates_collision():
-    """A rewrite that collides with an existing name gets a suffix; the clean name is kept."""
-    search_result_df = pd.DataFrame({"A_B": [1, 2], "A/B": [3, 4]})
-
-    out = SearchResultReader._make_h5_safe_varm_columns(search_result_df)
-
-    assert list(out.columns) == ["A_B", "A_B_1"]
-    assert out["A_B"].tolist() == [1, 2]
-    assert out["A_B_1"].tolist() == [3, 4]
-
-
-def test_make_h5_safe_varm_columns_is_noop_without_slash():
-    """A frame with no "/" in any name is returned unchanged."""
-    search_result_df = pd.DataFrame({"a": [1], "b": [2]})
-
-    out = SearchResultReader._make_h5_safe_varm_columns(search_result_df)
-
-    assert out is search_result_df
+    # The carried column survived under its h5-safe name.
+    assert not any("/" in str(col) for col in restored["psm"].var.columns)
+    assert "MS_MS Scan Number" in restored["psm"].var.columns
+    assert SCAN_COLUMN not in restored["psm"].var.columns
 
 
 def test_importing_msmu_opts_into_nullable_string_writes():
     """Importing msmu makes write_h5mu robust to infer_string=False (task failure mode 2)."""
     assert anndata.settings.allow_write_nullable_strings is True
+
+
+@pytest.mark.parametrize("reader", ["read_maxquant", "read_search_result"])
+def test_extra_columns_of_only_missing_values_write_to_h5mu(tmp_path, reader):
+    """A vendor column with no value in any row (MaxQuant's ``Potential contaminant`` in a table
+    without contaminants) and a true/false column with gaps must survive ``write_h5mu``."""
+    source = tmp_path / "msms.txt"
+    _write_maxquant_tmt_file(source, ["101", "102", "103"])
+    table = pd.read_csv(source, sep="\t")
+    table["Flag"] = ["true", None, "false"]
+    table.to_csv(source, sep="\t", index=False)
+    extra_columns = ["Potential contaminant", "Flag"]
+    if reader == "read_maxquant":
+        mdata = mm.read_maxquant(str(source), label="tmt", acquisition="dda", extra_columns=extra_columns)
+    else:
+        mdata = mm.read_search_result(str(source), software="maxquant", extra_columns=extra_columns)
+    var = mdata["psm"].var
+    assert var["Potential contaminant"].isna().all()
+    assert var["Flag"].tolist()[0] is True and var["Flag"].tolist()[2] is False and pd.isna(var["Flag"].tolist()[1])
+
+    target = tmp_path / "out.h5mu"
+    mdata.write_h5mu(target)
+    reloaded = mm.read_h5mu(target)["psm"].var
+    assert reloaded["Potential contaminant"].isna().all()
+    assert reloaded["Flag"].tolist()[0] is True and pd.isna(reloaded["Flag"].tolist()[1])

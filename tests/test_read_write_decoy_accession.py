@@ -49,10 +49,8 @@ def test_diann_keeps_its_decoys_as_quantified_var_rows():
     assert set(psm.var["decoy"]) == {0, 1}
     is_decoy = psm.var["decoy"].eq(1).to_numpy()
     assert is_decoy.sum() == DIANN_TUTORIAL_DECOY_COUNT
-    # DIA-NN quantifies its decoys: every decoy row has a value in .X, and its raw row in varm.
+    # DIA-NN quantifies its decoys: every decoy row has a value in .X.
     assert (psm.X[:, is_decoy].getnnz(axis=0) > 0).all()
-    assert psm.varm["search_result"].index.equals(psm.var_names)
-    assert psm.varm["search_result"].loc[is_decoy, "Decoy"].eq(1).all()
     assert "decoy" not in psm.uns
 
 

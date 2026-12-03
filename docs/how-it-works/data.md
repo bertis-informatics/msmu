@@ -68,6 +68,7 @@ Although different search tools return result files with heterogenous formats, t
 | [`read_maxquant`](../reference/read_maxquant.md) | `evidence.txt` | `label="tmt"` or `"label_free"`, `acquisition="dda"`; quantification is in the file | TMT: `psm`; LFQ: `psm`, `peptide` |
 | [`read_fragpipe`](../reference/read_fragpipe.md) | `psm.tsv` | `label="tmt"` or `"label_free"`, `acquisition="dda"`; LFQ quantification uses `combined_modified_peptide.tsv` | TMT: `psm`; LFQ with quantification: `psm`, `peptide` |
 | [`read_delpi`](../reference/read_delpi.md) | DELPI output table | Quantification is in the table | `psm` |
+| [`read_search_result`](../reference/read_search_result.md) (experimental) | Any long table a rule document describes: Sage `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi (rules shipped with msmu); DIA-NN `report.parquet`, Spectronaut report, ... (APB's rules, `pip install "msmu[apb]"`) | `software` names the writer; a PSM table is indexed by run and scan, a precursor table by run, peptide and charge; TMT channels in the table are read as such; `quantification_file` reads a separate quantity table (Sage `tmt.tsv`, `lfq.tsv`, FragPipe `combined_modified_peptide.tsv`) | `psm`; with a peptide quantity table also `peptide` |
 | [`read_h5mu`](../reference/read_h5mu.md) | Saved `.h5mu` file | None | Preserves saved modalities |
 
 Supply files, not output-directory placeholders. MaxQuant/FragPipe DIA and DIA-NN
@@ -80,19 +81,26 @@ supply peptide intensities: add quantification with [`io.add_quant`](../referenc
     - `quantification_file`: A file path to quantification data (if applicable) (for tools outputting separate quantification files like Sage)
     - `label`: used label (`tmt` or `label_free`)
     - `acquisition`: required as `"dda"` for the implemented MaxQuant and FragPipe readers
-    - `drop_search_result` (Sage, DIA-NN, MaxQuant, DELPI; default `False`): skip keeping the raw search output in `.varm["search_result"]`. It is a full copy of the search table, so dropping it noticeably lowers memory and file size when you do not need to trace values back to the original columns.
+    - `extra_columns`: vendor columns to carry into `.var` under their own names, beyond the ones every reader writes (a `/` in a name becomes `_`)
 - Output
     - `mudata`: Data ingested `MuData` object
-- Columns migrated into `mdata["psm"].var`
-    - `filename`, `peptide`(modified), `stripped_peptide`, `scan_num`, `proteins`, `missed_cleavages`, `peptide_length`, `charge`, `PEP`, `q_value`, `contaminant`, `decoy`
+- Columns migrated into `mdata["psm"].var`, in one order whatever the engine
+    - always: `proteins`, `peptide`(modified), `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant`
+    - when the engine provides them: `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`, `score`, `q_value`
+    - anything else the engine writes: ask for it with `extra_columns`
 - `proteins` holds parsed UniProt accessions in one canonical form across every reader,
   `[decoy_][Cont_]<accession>` (e.g., `P07339`, `Cont_P02769`, `decoy_P07339`), and `contaminant`
   flags whether any member of the group carried a contaminant marker. `decoy_` is set from the
   decoy column. See [Filter](filter.md#contaminants_and_decoys).
+- `engine_protein_group` is the protein group the engine itself assigned, when it reports one
+  next to the accessions: DIA-NN's `Protein.Group`, MaxQuant's `Leading razor protein`, FragPipe's
+  `Protein`. Its accessions are parsed like `proteins`; the string is otherwise the engine's own.
+  Sage and DelPi infer no proteins, so they have none. [`to_peptide`](../reference/pp/to_peptide.md)
+  carries it; [`infer_protein`](../reference/pp/infer_protein.md) writes msmu's own `protein_group`.
 - Decoy features stay in `.var`, marked by `decoy == 1`; `.uns["decoy"]` in older files is no
   longer read.
 - Quantification data for **LFQ (DDA)** is stored in `peptide` modality.
-- Raw information from a search tool is stored in `mdata["psm"].varm["search_result"]`
+- The raw search table is not kept; `extra_columns` carries the vendor columns you need.
 
 ```python
 mdata = mm.read_sage(

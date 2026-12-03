@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 import pandas as pd
@@ -17,12 +18,12 @@ class FragPipeReader(SearchResultReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
         label: Literal["tmt", "label_free"] | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
-        super().__init__(_drop_search_result=drop_search_result)
+        super().__init__(extra_columns=extra_columns)
         self.search_settings: SearchResultSettings = SearchResultSettings(
             search_engine="fragpipe",
             quantification="fragpipe",
@@ -99,6 +100,7 @@ class FragPipeReader(SearchResultReader):
 
         self.used_feature_cols.extend(
             [
+                "engine_protein_group",
                 "rt",
                 "calcmass",
                 "expmass",
@@ -151,10 +153,14 @@ class FragPipeReader(SearchResultReader):
         parsed_by_group = {group: parse_uniprot_accession_group(group) for group in uniq if group is not None}
         accession_map = {group: accession for group, (accession, _) in parsed_by_group.items()}
         contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
+        # FragPipe's razor protein, the one its quantification credits, parsed like the accessions.
+        unique_razor = identification_df.select("Protein").to_series().unique().to_list()
+        razor_accession_map = {group: parse_uniprot_accession_group(group)[0] for group in unique_razor if group is not None}
         out = identification_df.select(
             pl.col("Spectrum").str.split(".").list.get(0).alias("filename"),
             pl.col("Spectrum").str.split(".").list.get(1).cast(pl.Int64).alias("scan_num"),
             proteins_expr.replace_strict(accession_map, default=None).alias("proteins"),
+            pl.col("Protein").replace_strict(razor_accession_map, default=None).alias("engine_protein_group"),
             proteins_expr.replace_strict(contaminant_map, default=0).cast(pl.Int64).alias("contaminant"),
             # Read the tag off the unparsed column: the parser removes it from the accession.
             proteins_expr.str.contains(FRAGPIPE_DECOY_TAG, literal=True).cast(pl.Int64).alias("decoy"),
@@ -176,13 +182,13 @@ class TmtFragPipeReader(FragPipeReader):
             self, 
             identification_file: str | Path, 
             identification_df: pd.DataFrame,
-            drop_search_result: bool = False,
+            extra_columns: Sequence[str] = (),
             ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
             label="tmt",
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.quantification_level = "psm"
 
@@ -223,16 +229,16 @@ class LfqFragPipeReader(FragPipeReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
             quantification_file=quantification_file,
             quantification_df=quantification_df,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.label = "label_free"
         self.search_settings.ident_quant_merged = False
