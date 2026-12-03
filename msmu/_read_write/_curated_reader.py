@@ -185,14 +185,12 @@ class CuratedLongReader(SearchResultReader):
                     "identifies a feature within a run"
                 )
         self.duplicate_feature_rows: int = int(
-            identification_df.select((pl.len().over(self._feature_key_expressions()) > 1).sum()).item()
+            identification_df.select(self._plain_feature_index_expression().is_duplicated().sum()).item()
         )
         self.quantity_scan_style: ScanStyle = "number"
         if quantity is not None and quantification_df is not None and not self.embedded_quantity:
             self.quantity_scan_style = self._scan_style(quantification_df, quantity.feature_key.get("scan_num"))
-            repeated_keys = int(
-                quantification_df.select((pl.len().over(self._quantity_key_expressions()) > 1).sum()).item()
-            )
+            repeated_keys = int(quantification_df.select(self._quantity_index_expression().is_duplicated().sum()).item())
             if repeated_keys:
                 raise ValueError(
                     f"{quantity.rule_path}: {repeated_keys} rows of the quantity table repeat a {quantity.level} key"
@@ -568,19 +566,23 @@ class CuratedLongReader(SearchResultReader):
             return peptide + pl.col(mapping["charge"]).cast(pl.Int64, strict=False).cast(pl.Utf8)
         return peptide
 
-    def _feature_key_expressions(self) -> list[pl.Expr]:
-        """The run and feature id as the index spells them, so rows that would share an index are seen."""
-        return [self._run_name_expression(), self._feature_id_expression()]
+    def _plain_feature_index_expression(self) -> pl.Expr:
+        """``<run>.<feature id>``: the index of a row whose run holds the feature once."""
+        return self._run_name_expression() + "." + self._feature_id_expression()
 
     def _feature_index_expression(self) -> pl.Expr:
         """``<run>.<feature id>``, with ``.<n>`` appended to rows that repeat a run's feature.
 
         Tables such as MaxQuant's ``evidence.txt`` hold several rows for one precursor in one run;
         they are kept, as the DDA readers keep several PSMs of one precursor, and told apart by
-        their order of appearance. A run's single row of a feature keeps the plain index, so a
-        table without repeats indexes exactly as the engine-specific reader does.
+        their order of appearance. Repeats are rows that spell the same index, so two runs whose
+        names differ only around a ``.`` cannot share one. A table without repeats (decided once
+        in ``__init__``) gets the plain index, as the engine-specific reader builds it, and skips
+        the numbering: its window functions group the whole table by the index, the costliest
+        step of reading a large DIA-NN table.
         """
-        keys = self._feature_key_expressions()
-        base = self._run_name_expression() + "." + self._feature_id_expression()
-        occurrence = (pl.int_range(pl.len()).over(keys) + 1).cast(pl.Utf8)
-        return pl.when(pl.len().over(keys) > 1).then(base + "." + occurrence).otherwise(base)
+        plain = self._plain_feature_index_expression()
+        if not self.duplicate_feature_rows:
+            return plain
+        occurrence = (pl.int_range(pl.len()).over(plain) + 1).cast(pl.Utf8)
+        return pl.when(pl.len().over(plain) > 1).then(plain + "." + occurrence).otherwise(plain)
