@@ -88,6 +88,9 @@ from git tags via setuptools-scm.
 - **Rollups skip the identification columns their input lacks.** `to_peptide`, `to_protein` and
   `to_ptm` summarize without a missing `PEP` or `count_psm` instead of raising `KeyError`, and
   skip the q-values with a warning.
+- **`read_search_result` numbers the feature index only when a run repeats a feature.** A table
+  without repeats skips the numbering's window functions, the costliest step of reading a large
+  DIA-NN report; the result is unchanged.
 - **Copying a `MuData` no longer rebuilds its bookkeeping.** Processing calls copy the parts as
   they are, and the calls that add or replace a modality rebuild it themselves. Large DIA
   pipelines run much faster.
