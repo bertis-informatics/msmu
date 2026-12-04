@@ -171,9 +171,9 @@ def _acquisition(document: Mapping[str, Any], level: str, header: frozenset[str]
         if any(column in header for column in method.get("DDA_if_any_column", [])):
             return "dda"
         otherwise = str(method.get("otherwise", "unknown")).lower()
-        if otherwise == "dda":
-            return "dda"
-        return "dia" if otherwise == "dia" else None
+        if otherwise in ("dda", "dia"):
+            return otherwise
+        # ``otherwise: unknown`` (DIA-NN 1.8/1.9 rules): the catalog's categories decide below.
     if categories == {"DIA"}:
         return "dia"
     if categories == {"DDA"}:

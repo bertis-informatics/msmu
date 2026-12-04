@@ -567,3 +567,16 @@ def test_reader_history_before_extra_columns_still_replays(tmp_path):
     namespace = {}
     exec(script, namespace)
     assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+def test_read_search_result_history_replays(tmp_path):
+    identification = Path(__file__).resolve().parents[1] / "data" / "sage_lfq" / "sage" / "results.sage.tsv"
+    with options(hashing=True):
+        original = mm.read_search_result(identification, "sage")
+        original = mm.pp.to_peptide(original)
+    history = get_log(original)
+    assert history["events"][0]["function"] == "read_search_result"
+    assert compute_hash(replay(history, verify=True)) == compute_hash(original)
+    namespace = {}
+    exec(mm.pv.to_script(history, verify=True), namespace)
+    assert compute_hash(namespace["mdata"]) == compute_hash(original)

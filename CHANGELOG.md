@@ -94,6 +94,11 @@ from git tags via setuptools-scm.
 
 ### Fixed
 
+- **A history that starts with `read_search_result` replays.** `replay` refused it as not
+  starting with a file reader.
+- **`read_search_result` records the acquisition of a DIA-NN 1.8/1.9 report.** The rule
+  document leaves it `unknown`, so `uns["acquisition"]` was `None` where `read_diann` writes
+  `dia`; the catalog's category now decides.
 - **`apply_sdrf_to_obs(set_index=...)` keeps the other `mdata.obs` columns.** Columns attached
   earlier, for example by `add_meta`, became missing in `mdata.obs` after the rename.
 - **`compute_precursor_isolation_purity` keeps every mzML file name.** The extension was removed
