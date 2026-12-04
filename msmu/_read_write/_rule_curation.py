@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from ..logging_utils import get_logger
 from ._curation import (
     LOG10_PEP,
     RT_SECONDS,
@@ -29,8 +30,11 @@ from ._curation import (
     IdentificationLevel,
     Marking,
     QuantityCuration,
+    SequenceDelimiters,
     parse_missing_values,
 )
+
+logger = get_logger(__name__)
 
 CATALOG_SET_APB = "apb_alpha"
 CATALOG_SET_ABUNDANCE = "abundance_alpha"
@@ -246,6 +250,19 @@ class _RuleDeclaration:
             and (source := _plain_source(column, self.source_prefix)) is not None
         ]
 
+    def required_layer_sources(self) -> list[str]:
+        """The raw columns the table must have for its layers: every required layer declared once.
+        A document that requires its quantity layer fits only the tables that carry that column,
+        which tells two generations of one engine's output apart (DelPi's ``ms2_quantity`` and
+        ``ms2_area``)."""
+        return [
+            source
+            for name, layer in self.layers_by_name.items()
+            if name not in self.layer_variants
+            and layer.get("required")
+            and (source := _plain_source(layer, self.source_prefix)) is not None
+        ]
+
     def raw_source(self, canonical_name: str, header: frozenset[str], depth: int = 0) -> str | None:
         """The raw column behind a declared name, through computed columns' inputs."""
         if depth > 8:
@@ -302,6 +319,27 @@ class _RuleDeclaration:
             how=COMBINING_COMPUTATIONS[computation],  # type: ignore[arg-type]
             columns=columns,
             separator=str(column.get("separator", ";")),
+        )
+
+    def delimiters_for(self, canonical_name: str, depth: int = 0) -> SequenceDelimiters | None:
+        """The :class:`SequenceDelimiters` the raw column behind a declared name is written between
+        (through a sequence computation's input), from the column's ``sequence_delimiters``: a
+        declaration of msmu's, for a document msmu ships."""
+        if depth > 8:
+            return None
+        column = self.columns_by_name.get(canonical_name)
+        if column is None:
+            return None
+        computation = column.get("how")
+        inputs: list[str] = list(column.get("inputs", []))
+        if computation in SEQUENCE_COMPUTATIONS and inputs:
+            return self.delimiters_for(inputs[0], depth + 1)
+        declared = column.get("sequence_delimiters")
+        if not isinstance(declared, Mapping):
+            return None
+        return SequenceDelimiters(
+            leading=tuple(str(character) for character in declared.get("leading", [])),
+            trailing=tuple(str(character) for character in declared.get("trailing", [])),
         )
 
     def charge_source_of_ion(self, ion_name: str, peptidoform_name: str | None, header: frozenset[str]) -> str | None:
@@ -417,21 +455,38 @@ class _Resolver:
             return self.declaration.combine_for(canonical, self.header)
         return None
 
+    def delimiters_for(self, set_name: str, key: str, slot: str) -> SequenceDelimiters | None:
+        """The :class:`SequenceDelimiters` of the column a lookup resolves to, when the table has it."""
+        canonical = self.names.name_for(set_name, key, slot)
+        if canonical is None or self.raw_for(set_name, key, slot) is None:
+            return None
+        return self.declaration.delimiters_for(canonical)
 
-def _identification_columns(resolver: _Resolver) -> tuple[dict[str, str], dict[str, Combine]]:
-    """msmu identification column -> raw column, for every one the names and the table provide, and
-    the columns the reader builds from several raw columns."""
+
+def _identification_columns(
+    resolver: _Resolver,
+) -> tuple[dict[str, str], dict[str, Combine], dict[str, SequenceDelimiters]]:
+    """msmu identification column -> raw column, for every one the names and the table provide; the
+    columns the reader builds from several raw columns; the sequence columns it strips of the
+    vendor's delimiters."""
     identification: dict[str, str] = {}
     combined: dict[str, Combine] = {}
+    delimited: dict[str, SequenceDelimiters] = {}
     peptide = resolver.raw_for(CATALOG_SET_APB, "peptidoform", "var")
     if peptide is not None:
         identification["peptide"] = peptide
         peptide_combine = resolver.combine_for((CATALOG_SET_APB, "peptidoform", "var"))
         if peptide_combine is not None:
             combined["peptide"] = peptide_combine
+        peptide_delimiters = resolver.delimiters_for(CATALOG_SET_APB, "peptidoform", "var")
+        if peptide_delimiters is not None:
+            delimited["peptide"] = peptide_delimiters
     stripped_peptide = resolver.plain_raw_for(CATALOG_SET_APB, "peptide", "var")
     if stripped_peptide is not None:
         identification["stripped_peptide"] = stripped_peptide
+        stripped_delimiters = resolver.delimiters_for(CATALOG_SET_APB, "peptide", "var")
+        if stripped_delimiters is not None:
+            delimited["stripped_peptide"] = stripped_delimiters
     ion_name = resolver.names.name_for(CATALOG_SET_APB, "peptidoform_ion", "var")
     peptidoform_name = resolver.names.name_for(CATALOG_SET_APB, "peptidoform", "var")
     charge = (
@@ -484,7 +539,7 @@ def _identification_columns(resolver: _Resolver) -> tuple[dict[str, str], dict[s
         raw = resolver.msmu_named_raw(msmu_name)
         if raw is not None:
             identification[msmu_name] = raw
-    return identification, combined
+    return identification, combined, delimited
 
 
 def _q_value_candidates(resolver: _Resolver) -> tuple[str, ...]:
@@ -529,13 +584,22 @@ def _intensity_column(
     resolver: _Resolver, *, fallback_to_primary_layer: bool
 ) -> tuple[str | None, float | None, tuple[float, ...]]:
     """The raw quantity column of a long table with the missing-value convention its layer
-    declares; ``None`` when the table holds no quantity, as a PSM table does."""
+    declares; ``None`` when the table holds no quantity, as a PSM table does. A table that lacks
+    the column the rule's quantity layer names is read without a quantity, with a warning: the
+    rule was written for another output of the engine."""
     declaration = resolver.declaration
     layer_name = _quantity_layer_name(
         declaration, resolver.names, resolver.header, fallback_to_primary_layer=fallback_to_primary_layer
     )
     intensity_column = declaration.raw_source(layer_name, resolver.header) if layer_name else None
-    if intensity_column is None or intensity_column not in resolver.header:
+    if intensity_column is None:
+        return None, None, ()
+    if intensity_column not in resolver.header:
+        logger.warning(
+            "%s reads the quantity from %r, which this table has no column of; the read carries no quantity",
+            declaration.rule_path,
+            intensity_column,
+        )
         return None, None, ()
     layer_declaration = declaration.layer_for(layer_name or "", resolver.header) or {}
     missing_at_or_below, missing_sentinels = parse_missing_values(layer_declaration.get("missing_values"))
@@ -564,7 +628,7 @@ def compose_curation(
     provenance under ``names_used_key``.
     """
     header = resolver.header
-    identification, combined = _identification_columns(resolver)
+    identification, combined, delimited = _identification_columns(resolver)
     level = msmu_level(rule_level)
     feature_id_column: str | None = None
     if level == "psm":
@@ -595,6 +659,7 @@ def compose_curation(
         contaminant=declaration.marking("apb_Contaminant", header),
         provenance={**provenance, names_used_key: list(dict.fromkeys(resolver.names.used))},
         combined=combined,
+        delimited=delimited,
         excluded_rows=dict(excluded_rows or {}),
     )
 

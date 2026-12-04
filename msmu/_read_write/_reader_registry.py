@@ -5,7 +5,7 @@ import pandas as pd
 
 from ..logging_utils import get_logger
 from ._apb_curation import apb_curation, apb_quantity_curation, packaged_software
-from ._local_curation import local_curation, local_quantity_curation, shipped_software
+from ._local_curation import local_curation, local_quantity_curation, shipped_documents_misfit, shipped_software
 from ._base_reader import SearchResultDataFrameConverter
 from ._curated_reader import CuratedLongReader
 from ._curation import software_slug
@@ -103,7 +103,18 @@ def read_search_result(
 
     curation = local_curation(software, identification_df_.columns, version=version)
     if curation is None:
-        curation = apb_curation(software, identification_df_.columns, version=version)
+        try:
+            curation = apb_curation(software, identification_df_.columns, version=version)
+        except (ImportError, ValueError) as error:
+            # msmu ships documents for this software, and none fits the table: say why each does
+            # not, rather than that APB has no rule for it.
+            misfits = shipped_documents_misfit(software, identification_df_.columns, version=version)
+            if not misfits:
+                raise
+            reasons = "; ".join(f"{document}: {reason}" for document, reason in misfits.items())
+            raise ValueError(
+                f"none of msmu's rule documents for {software!r} fits this table ({reasons}), and APB has none: {error}"
+            ) from error
     logger.info(
         "Curated %s read with rule %s (%s)",
         curation.software_name,

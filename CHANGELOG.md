@@ -94,6 +94,13 @@ from git tags via setuptools-scm.
 
 ### Fixed
 
+- **`read_search_result(software="delpi")` reads the current DelPi output.** The quantity comes
+  from `ms2_quantity`, the retention time from `observed_rt`, the engine's protein group from
+  `protein_group`, and the peptide is written without DelPi's cleavage markers (`_`, `<`, `.`,
+  `>`; `to_ptm` could not parse a `<`); the earlier output (`ms2_area`) is read as before. A
+  table with neither quantity column is refused, naming them.
+- **A rule whose quantity column the table lacks says so.** `read_search_result` read no
+  quantity and said nothing; it now warns with the column name.
 - **A history that starts with `read_search_result` replays.** `replay` refused it as not
   starting with a file reader.
 - **`read_search_result` records the acquisition of a DIA-NN 1.8/1.9 report.** The rule

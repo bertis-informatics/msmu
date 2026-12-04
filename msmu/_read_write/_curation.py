@@ -69,6 +69,29 @@ class Combine:
         return members.list.join(self.separator)
 
 
+@dataclass(frozen=True)
+class SequenceDelimiters:
+    """Characters a vendor writes around a sequence that are not part of it, which the reader removes:
+    one leading character of ``leading`` and one trailing character of ``trailing``.
+
+    DelPi writes the cleavage context around its peptides: ``_`` before and ``.`` after an internal
+    peptide, ``<`` before the protein's first peptide and ``>`` after its last, so ``_PEPTIDEK.``,
+    ``<PEPTIDEK.`` and ``_PEPTIDEK>`` are all the sequence ``PEPTIDEK``.
+    """
+
+    leading: tuple[str, ...] = ()
+    trailing: tuple[str, ...] = ()
+
+    def expression(self, column: pl.Expr) -> pl.Expr:
+        """The text of ``column`` without its delimiters."""
+        text = column.cast(pl.Utf8)
+        if self.leading:
+            text = text.str.replace("^[" + "".join(re.escape(character) for character in self.leading) + "]", "")
+        if self.trailing:
+            text = text.str.replace("[" + "".join(re.escape(character) for character in self.trailing) + "]$", "")
+        return text
+
+
 # How a rule names the values of a true/false column, or of a 0/1 column it marks as true/false.
 _BOOLEAN_VALUES = {"true": True, "1": True, "false": False, "0": False}
 
@@ -148,8 +171,10 @@ class ColumnCuration:
     convention, ``None`` for a table without a quantity (a PSM table); ``decoy`` and
     ``contaminant`` are how the vendor marks those rows, ``None`` when the table does not.
     ``combined`` says which identification columns the reader builds from several raw columns
-    (:class:`Combine`); ``excluded_rows`` names raw columns and the values whose rows are left out
-    before anything is read (MaxQuant's ``Type == MULTI-SECPEP``).
+    (:class:`Combine`); ``delimited`` which sequence columns the vendor writes between characters
+    that are not part of the sequence (:class:`SequenceDelimiters`); ``excluded_rows`` names raw
+    columns and the values whose rows are left out before anything is read (MaxQuant's
+    ``Type == MULTI-SECPEP``).
     """
 
     software_name: str
@@ -169,6 +194,7 @@ class ColumnCuration:
     contaminant: Marking | None
     provenance: Mapping[str, Any] = field(default_factory=dict)
     combined: Mapping[str, Combine] = field(default_factory=dict)
+    delimited: Mapping[str, SequenceDelimiters] = field(default_factory=dict)
     excluded_rows: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
