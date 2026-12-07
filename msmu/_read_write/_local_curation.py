@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
@@ -88,7 +88,9 @@ LOCAL_RULES: Mapping[str, LocalRule] = {
         acquisition="dda",
     ),
     # Bertis's own DIA engine: a precursor table keyed by run and pmsm_index, as read_delpi indexes it.
-    "delpi": LocalRule(software_name="DelPi", documents=("delpi/rules.json",), acquisition="dia"),
+    # Two generations of its output, told apart by the quantity column each document requires:
+    # pmsm_results.tsv (ms2_quantity) and the earlier table read_delpi reads (ms2_area).
+    "delpi": LocalRule(software_name="DelPi", documents=("delpi/rules.json", "delpi/v1.json"), acquisition="dia"),
 }
 
 # Documents not meant for upstream as they are. A table of PSMs by isobaric channel needs an axis
@@ -96,7 +98,15 @@ LOCAL_RULES: Mapping[str, LocalRule] = {
 # FragPipe's psm.tsv has no run column, so its run comes from the spectrum id, which apb2 cannot
 # express; DelPi is Bertis's own engine. Every other shipped document compiles under apb2.
 MSMU_ONLY_DOCUMENTS: frozenset[str] = frozenset(
-    {"sage/tmt.json", "maxquant/tmt.json", "fragpipe/rules.json", "fragpipe/tmt.json", "fragpipe/lfq.json", "delpi/rules.json"}
+    {
+        "sage/tmt.json",
+        "maxquant/tmt.json",
+        "fragpipe/rules.json",
+        "fragpipe/tmt.json",
+        "fragpipe/lfq.json",
+        "delpi/rules.json",
+        "delpi/v1.json",
+    }
 )
 
 
@@ -153,38 +163,74 @@ class _DeclaredNames:
         return None
 
 
+def _long_table_documents(
+    rule: LocalRule, header_set: frozenset[str], version: str | None
+) -> Iterator[tuple[str, str | None, _RuleDeclaration | None, str | None]]:
+    """Each document of a shipped rule, with the level and declaration of its long table and the
+    reason it does not fit the header (``None`` when it does): its version pattern rejects the
+    version, it declares no long table, the table lacks a column it requires (a Sage ``lfq.tsv`` is
+    not a ``results.sage.tsv``; DelPi's current output has no ``ms2_area``), or the table has a
+    column it forbids."""
+    for document_path in rule.documents:
+        document = _local_document(document_path)
+        if version is not None and re.search(document["software_version_pattern"], version) is None:
+            yield document_path, None, None, f"its version pattern {document['software_version_pattern']!r} rejects {version!r}"
+            continue
+        level = lowest_long_level(document)
+        if level is None:
+            yield document_path, None, None, "it declares no long table"
+            continue
+        table = declaring_table(document, level, shape="long")
+        declaration = _RuleDeclaration.from_mapping(
+            document_path, flatten_level(document, table, level), level_source_prefix(document, level)
+        )
+        required = (*declaration.required_sources(), *declaration.required_layer_sources())
+        missing = [source for source in required if source not in header_set]
+        if missing:
+            yield document_path, level, declaration, f"it has no {missing}"
+            continue
+        forbidden = [column for column in declaration.forbidden_columns if column in header_set]
+        if forbidden:
+            yield document_path, level, declaration, f"it has {forbidden}"
+            continue
+        yield document_path, level, declaration, None
+
+
+def shipped_documents_misfit(software: str, header: Sequence[str], *, version: str | None = None) -> dict[str, str]:
+    """Why each rule document msmu ships for ``software`` does not fit the header, by document; empty
+    when msmu ships none or one fits. The reader names these when no rule reads a table."""
+    rule = LOCAL_RULES.get(software_slug(software))
+    if rule is None:
+        return {}
+    header_set = frozenset(str(column) for column in header)
+    reasons = {
+        document_path: reason
+        for document_path, _, _, reason in _long_table_documents(rule, header_set, version)
+        if reason is not None
+    }
+    return reasons if len(reasons) == len(rule.documents) else {}
+
+
 def local_curation(software: str, header: Sequence[str], *, version: str | None = None) -> ColumnCuration | None:
     """The curation of a table from the rule document msmu ships for ``software``, or ``None`` when
     msmu ships none for it, its version pattern rejects ``version``, or its table does not fit the
     header (a Sage ``lfq.tsv`` is not a ``results.sage.tsv``).
 
     The table is read at the lowest level the document declares; a ``psm`` level makes a PSM read
-    (one row per run and scan).
+    (one row per run and scan). Of several documents for one software, the first that fits the
+    header is read, so a document that requires its quantity column reads only the output that
+    carries that column.
     """
     slug = software_slug(software)
     rule = LOCAL_RULES.get(slug)
     if rule is None:
         return None
     header_set = frozenset(str(column) for column in header)
-    for document_path in rule.documents:
-        document = _local_document(document_path)
-        if version is not None and re.search(document["software_version_pattern"], version) is None:
+    for document_path, level, declaration, reason in _long_table_documents(rule, header_set, version):
+        if reason is not None:
+            logger.warning("msmu's %s rule %s does not fit this table: %s", rule.software_name, document_path, reason)
             continue
-        level = lowest_long_level(document)
-        if level is None:
-            continue
-        table = declaring_table(document, level, shape="long")
-        declaration = _RuleDeclaration.from_mapping(
-            document_path, flatten_level(document, table, level), level_source_prefix(document, level)
-        )
-        missing = [source for source in declaration.required_sources() if source not in header_set]
-        if missing:
-            logger.warning("msmu's %s rule %s does not fit this table: it has no %s", rule.software_name, document_path, missing)
-            continue
-        forbidden = [column for column in declaration.forbidden_columns if column in header_set]
-        if forbidden:
-            logger.warning("msmu's %s rule %s does not fit this table: it has %s", rule.software_name, document_path, forbidden)
-            continue
+        assert level is not None and declaration is not None
 
         resolver = _Resolver(
             names=_DeclaredNames(declaration), declaration=declaration, header=header_set, accepts_msmu_names=True

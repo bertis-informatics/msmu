@@ -1,6 +1,6 @@
 {
   "schema_version": "0.11",
-  "file_version": "1",
+  "file_version": "2",
   "software_name": "DelPi",
   "software_version_pattern": "^.*$",
   "hierarchy": "lfq",
@@ -28,10 +28,10 @@
             "primary_layer": "intensity",
             "repeated_cells": {"mode": "error"},
             "layers": [
-              {"name": "intensity", "source": "ms2_area", "roles": ["abundance"], "missing_values": ["<=0"]},
-              {"name": "PEP", "source": "posterior_error"},
+              {"name": "intensity", "source": "ms2_quantity", "roles": ["abundance"], "missing_values": ["<=0"], "required": true},
               {"name": "q_value", "source": "global_precursor_q_value"},
-              {"name": "score", "source": "score"}
+              {"name": "score", "source": "score"},
+              {"name": "rt_seconds", "source": "observed_rt"}
             ]
           },
           "columns": {
@@ -41,11 +41,22 @@
             "var": [
               {"name": "pmsm_index", "source": "pmsm_index", "required": true},
               {"name": "scan_num", "source": "frame_num"},
-              {"name": "peptide", "source": "peptide", "required": true},
-              {"name": "modified_sequence", "source": "modified_sequence", "required": true},
+              {
+                "name": "peptide",
+                "source": "peptide",
+                "required": true,
+                "sequence_delimiters": {"leading": ["_", "<"], "trailing": [".", ">"]}
+              },
+              {
+                "name": "modified_sequence",
+                "source": "modified_sequence",
+                "required": true,
+                "sequence_delimiters": {"leading": ["_", "<"], "trailing": [".", ">"]}
+              },
               {"name": "charge", "source": "precursor_charge", "type": "integer", "required": true},
-              {"name": "fasta_id", "source": "fasta_id", "required": true, "roles": ["fasta_accessions", "protein_assignment"]},
-              {"name": "is_decoy", "source": "is_decoy", "type": "integer", "required": true},
+              {"name": "fasta_id", "source": "fasta_id", "required": true, "roles": ["fasta_accessions"]},
+              {"name": "protein_group", "source": "protein_group", "roles": ["protein_assignment"]},
+              {"name": "is_decoy", "source": "is_decoy", "required": true},
               {
                 "name": "ProForma_peptidoform",
                 "inputs": ["modified_sequence"],
@@ -55,14 +66,14 @@
               },
               {"name": "ProForma_peptide", "inputs": ["modified_sequence"], "how": "stripped_sequence"},
               {"name": "ProForma_ion", "inputs": ["ProForma_peptidoform", "charge"], "how": "proforma_ion"},
-              {"name": "apb_Decoy", "inputs": ["is_decoy"], "how": "decoy", "equals": "1"},
+              {"name": "apb_Decoy", "inputs": ["is_decoy"], "how": "decoy", "equals": "true"},
               {"name": "apb_Contaminant", "how": "unmarked"}
             ]
           },
           "sequence_syntax": {
             "vendor_sequence": {
               "parser": "token_regex",
-              "token_pattern": "\\[(?P<residue>[^\\]]+)\\]",
+              "token_pattern": "\\((?P<residue>[^()]+)\\)",
               "token_position": "after_residue"
             }
           },

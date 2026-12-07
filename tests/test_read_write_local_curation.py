@@ -19,6 +19,7 @@ from msmu._read_write._local_curation import (
     _local_document,
     local_curation,
     local_quantity_curation,
+    shipped_documents_misfit,
 )
 
 from test_read_write_curated_reader import _assert_same_values, requires_apb
@@ -29,6 +30,7 @@ SAGE_LFQ_QUANTITY = DATA_DIR / "sage_lfq" / "sage" / "lfq.tsv"
 SAGE_TMT_RESULTS = DATA_DIR / "sage_tmt" / "sage" / "results.sage.tsv"
 SAGE_TMT_QUANTITY = DATA_DIR / "sage_tmt" / "sage" / "tmt.tsv"
 DIANN_REPORT = DATA_DIR / "diann_dia" / "diann" / "report.parquet"
+DELPI_RESULTS = DATA_DIR / "delpi" / "pmsm_results.tsv"
 
 
 def _header(path: Path) -> list[str]:
@@ -459,18 +461,21 @@ def test_a_more_specific_wide_layer_keeps_its_columns():
     assert quantity.sample_columns == {"A Intensity": "A", "B Intensity": "B"}
 
 
-# --- DelPi: the shipped document against read_delpi ---------------------------------------------------
+# --- DelPi: the shipped documents against read_delpi and the current output ---------------------------
 
 
 def _delpi_table(path: Path) -> Path:
+    """Six rows of the earlier DelPi output (``ms2_area``, ``posterior_error``, ``is_decoy`` as 0/1), the
+    sequences between DelPi's cleavage markers: ``_`` or ``<`` (the protein's N-terminus) before,
+    ``.`` or ``>`` (its C-terminus) after."""
     runs = ["runA", "runA", "runA", "runB", "runB", "runB"]
     pd.DataFrame(
         {
             "run_name": runs,
             "pmsm_index": [str(i + 1) for i in range(6)],
             "fasta_id": ["sp|P11111|A_HUMAN", "sp|P22222|B_HUMAN", "sp|P33333|C_HUMAN"] * 2,
-            "peptide": ["PEPTIDEKA", "PEPTIDEKB", "PEPTIDEKC"] * 2,
-            "modified_sequence": ["PEPTIDEKA", "PEPTIDEKB", "PEPTIDEKC"] * 2,
+            "peptide": ["_PEPTIDEKA.", "<PEPTIDEKB.", "_PEPTIDEKC>"] * 2,
+            "modified_sequence": ["_PEPT(UniMod:4)IDEKA.", "<PEPTIDEKB.", "_PEPTIDEKC>"] * 2,
             "frame_num": [100 + i for i in range(6)],
             "precursor_charge": [2, 2, 3, 2, 2, 3],
             "sequence_length": [9] * 6,
@@ -489,6 +494,11 @@ def test_read_search_result_equals_read_delpi(tmp_path):
     reference = mm.read_delpi(str(path))["psm"]
     curated = mm.read_search_result(str(path), software="delpi")["psm"]
 
+    assert curated.uns["curation"]["rule"] == "delpi/v1.json"
+    # The cleavage markers are removed as read_delpi removes them; the modification stays.
+    assert curated.var["peptide"].tolist()[:3] == ["PEPT(UniMod:4)IDEKA", "PEPTIDEKB", "PEPTIDEKC"]
+    assert curated.var["stripped_peptide"].tolist()[:3] == ["PEPTIDEKA", "PEPTIDEKB", "PEPTIDEKC"]
+    assert curated.uns["curation"]["sequence_delimiters"] == {"peptide": {"leading": ["_", "<"], "trailing": [".", ">"]}}
     assert list(curated.var_names) == list(reference.var_names)  # run.pmsm_index, the rule's own key
     assert list(curated.obs_names) == list(reference.obs_names)
     assert list(reference.var.columns) == list(curated.var.columns)
@@ -499,6 +509,110 @@ def test_read_search_result_equals_read_delpi(tmp_path):
     assert np.array_equal(_dense(curated.X) != 0, np.isfinite(_dense(reference.X)))
     for key in ("level", "search_engine", "quantification", "label", "acquisition"):
         assert curated.uns[key] == reference.uns[key], key
+
+
+def _without_delpi_markers(sequences: pl.Series) -> list[str]:
+    return sequences.str.replace(r"^[_<]", "").str.replace(r"[.>]$", "").to_list()
+
+
+def test_read_search_result_reads_the_current_delpi_output():
+    """``pmsm_results.tsv``: the quantity is ``ms2_quantity``, the retention time ``observed_rt`` in
+    seconds, the engine's group ``protein_group``, the decoy flag true/false, and the sequences are
+    written between cleavage markers, which the earlier reader removed too."""
+    raw = pl.read_csv(DELPI_RESULTS, separator="\t")
+    mdata = mm.read_search_result(str(DELPI_RESULTS), software="delpi", extra_columns=["master_protein"])
+    psm = mdata["psm"]
+
+    assert psm.uns["curation"]["rule"] == "delpi/rules.json"
+    assert (psm.uns["quantification"], psm.uns["acquisition"], psm.uns["level"]) == ("delpi", "dia", "precursor")
+    assert psm.shape == (raw["run_name"].n_unique(), raw.height)
+    assert list(psm.var_names) == (raw["run_name"] + "." + raw["pmsm_index"].cast(pl.Utf8)).to_list()
+    columns = psm.uns["curation"]["columns"]
+    assert columns["intensity"] == "ms2_quantity"
+    assert columns["rt_seconds"] == "observed_rt"
+    assert (columns["proteins"], columns["engine_protein_group"]) == ("fasta_id", "protein_group")
+    assert "PEP" not in psm.var.columns
+
+    X = _dense(psm.X)
+    assert int((X != 0).sum()) == raw.filter(pl.col("ms2_quantity") > 0).height
+    first = raw.row(0, named=True)
+    assert X[list(psm.obs_names).index(first["run_name"]), 0] == pytest.approx(first["ms2_quantity"], rel=1e-6)
+    assert psm.var["rt"].iloc[0] == pytest.approx(first["observed_rt"] / 60.0)
+    assert psm.var["score"].tolist() == pytest.approx(raw["score"].to_list())
+    assert psm.var["q_value"].tolist() == pytest.approx(raw["global_precursor_q_value"].to_list())
+    assert psm.var["scan_num"].tolist() == raw["frame_num"].to_list()
+
+    # _FSSTAEAK. (internal), <(UniMod:1)MQGSVTEFLKPR. (protein N-terminus), _ALLAAFDFPFRK> (C-terminus)
+    assert psm.var["peptide"].tolist() == _without_delpi_markers(raw["modified_sequence"])
+    assert psm.var["stripped_peptide"].tolist() == _without_delpi_markers(raw["peptide"])
+    assert psm.var["peptide_length"].tolist() == raw["sequence_length"].to_list()
+    assert "(UniMod:1)MQGSVTEFLKPR" in psm.var["peptide"].tolist()
+    assert psm.uns["curation"]["sequence_delimiters"] == {"peptide": {"leading": ["_", "<"], "trailing": [".", ">"]}}
+    # One protein per row in this sample, so the engine's group is the accession itself.
+    assert psm.var["engine_protein_group"].tolist() == psm.var["proteins"].tolist()
+    assert psm.var["master_protein"].tolist() == raw["master_protein"].to_list()
+    assert int(psm.var["decoy"].sum()) == 0
+
+    peptide = mm.pp.to_peptide(mdata)["peptide"]
+    assert set(peptide.var_names) == set(_without_delpi_markers(raw["modified_sequence"]))
+
+
+def test_a_delpi_decoy_is_marked_from_its_true_false_flag(tmp_path):
+    table = pl.read_csv(DELPI_RESULTS, separator="\t")
+    path = tmp_path / "pmsm_results.tsv"
+    table.with_columns(
+        pl.when(pl.int_range(pl.len()) < 2).then(pl.lit(True)).otherwise(pl.col("is_decoy")).alias("is_decoy")
+    ).write_csv(path, separator="\t")
+
+    psm = mm.read_search_result(str(path), software="delpi")["psm"]
+
+    assert psm.var["decoy"].tolist()[:3] == [1, 1, 0]
+    assert all(protein.startswith("decoy_") for protein in psm.var["proteins"].tolist()[:2])
+    assert all(group.startswith("decoy_") for group in psm.var["engine_protein_group"].tolist()[:2])
+    assert not psm.var["proteins"].iloc[2].startswith("decoy_")
+
+
+def test_the_delpi_documents_are_told_apart_by_the_quantity_column_each_requires(tmp_path):
+    current = pl.read_csv(DELPI_RESULTS, separator="\t")
+    assert local_curation("delpi", current.columns).rule_path == "delpi/rules.json"
+    assert local_curation("delpi", _header(_delpi_table(tmp_path / "earlier.tsv"))).rule_path == "delpi/v1.json"
+
+    neither = tmp_path / "neither.tsv"
+    current.drop("ms2_quantity").write_csv(neither, separator="\t")
+    assert local_curation("delpi", _header(neither)) is None
+    assert shipped_documents_misfit("delpi", _header(neither)) == {
+        "delpi/rules.json": "it has no ['ms2_quantity']",
+        "delpi/v1.json": "it has no ['ms2_area']",
+    }
+    assert shipped_documents_misfit("delpi", current.columns) == {}  # one document fits
+    with pytest.raises(ValueError, match=r"none of msmu's rule documents for 'delpi' fits this table.*ms2_quantity.*ms2_area"):
+        mm.read_search_result(str(neither), software="delpi")
+
+
+def test_a_rule_whose_quantity_column_the_table_lacks_says_so(caplog):
+    """A declared quantity layer the table has no column of used to be passed over in silence."""
+    from msmu._read_write._local_curation import _DeclaredNames
+    from msmu._read_write._rule_curation import _Resolver, _RuleDeclaration, _intensity_column
+
+    declaration = _RuleDeclaration.from_mapping(
+        "some/rules.json",
+        {
+            "software_version_pattern": "^.*$",
+            "axis": {"obs_keys": ["run"], "var_keys": ["id"]},
+            "measurements": {
+                "primary_layer": "intensity",
+                "layers": [{"name": "intensity", "source": "area", "roles": ["abundance"]}],
+            },
+            "columns": {"obs": [{"name": "run", "source": "run"}], "var": [{"name": "id", "source": "id", "required": True}]},
+        },
+    )
+    header = frozenset({"run", "id", "peptide"})
+    resolver = _Resolver(names=_DeclaredNames(declaration), declaration=declaration, header=header, accepts_msmu_names=True)
+
+    with caplog.at_level("WARNING"):
+        assert _intensity_column(resolver, fallback_to_primary_layer=False) == (None, None, ())
+    assert "some/rules.json reads the quantity from 'area'" in caplog.text
+    assert "no quantity" in caplog.text
 
 
 # --- the engine readers share the vocabulary, its order and extra_columns ------------------------------

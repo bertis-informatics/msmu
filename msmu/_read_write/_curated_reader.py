@@ -39,7 +39,7 @@ from .._utils.peptide import parse_modified_peptide
 from ..logging_utils import get_logger
 from . import label_info
 from ._base_reader import VAR_COLUMNS_IN_ORDER, SearchResultReader, SearchResultSettings
-from ._curation import LOG10_PEP, RT_SECONDS, ColumnCuration, Combine, Marking, QuantityCuration
+from ._curation import LOG10_PEP, RT_SECONDS, ColumnCuration, Combine, Marking, QuantityCuration, SequenceDelimiters
 
 # The unique feature index travels through the identification frame under this name until
 # ``_make_unique_index`` consumes it.
@@ -279,14 +279,24 @@ class CuratedLongReader(SearchResultReader):
         )
 
     @staticmethod
-    def _source_expression(msmu_name: str, raw_column: str, combined: Mapping[str, Combine]) -> pl.Expr:
+    def _source_expression(
+        msmu_name: str,
+        raw_column: str,
+        combined: Mapping[str, Combine],
+        delimited: Mapping[str, SequenceDelimiters] | None = None,
+    ) -> pl.Expr:
         """The raw column behind a msmu column, or the combination of raw columns the curation says
-        the reader must build (:class:`~msmu._read_write._curation.Combine`)."""
+        the reader must build (:class:`~msmu._read_write._curation.Combine`), without the delimiters
+        the vendor writes around a sequence (:class:`~msmu._read_write._curation.SequenceDelimiters`)."""
         combine = combined.get(msmu_name)
-        return pl.col(raw_column) if combine is None else combine.expression()
+        source = pl.col(raw_column) if combine is None else combine.expression()
+        delimiters = (delimited or {}).get(msmu_name)
+        return source if delimiters is None else delimiters.expression(source)
 
     def _identification_source(self, msmu_name: str) -> pl.Expr:
-        return self._source_expression(msmu_name, self.curation.identification[msmu_name], self.curation.combined)
+        return self._source_expression(
+            msmu_name, self.curation.identification[msmu_name], self.curation.combined, self.curation.delimited
+        )
 
     def resolved_columns(self) -> dict[str, str]:
         """msmu column -> the raw column it was read from, as decided for this table."""
@@ -381,6 +391,11 @@ class CuratedLongReader(SearchResultReader):
             adata.uns["curation"]["excluded_rows"] = {
                 column: list(values) for column, values in self.curation.excluded_rows.items()
             }
+        if self.curation.delimited:
+            adata.uns["curation"]["sequence_delimiters"] = {
+                name: {"leading": list(delimiters.leading), "trailing": list(delimiters.trailing)}
+                for name, delimiters in self.curation.delimited.items()
+            }
         if self.quantity is not None:
             adata.uns["curation"]["quantity"] = {
                 **self.quantity.provenance,
@@ -459,7 +474,7 @@ class CuratedLongReader(SearchResultReader):
         mapping = self.curation.identification
         peptide = self._identification_source("peptide")
         if "stripped_peptide" in mapping:
-            stripped = pl.col(mapping["stripped_peptide"]).alias("stripped_peptide")
+            stripped = self._identification_source("stripped_peptide").alias("stripped_peptide")
         else:
             # The vendor reports no stripped sequence: strip the modified one, once per distinct string.
             unique_peptides = identification_df.select(peptide.alias("peptide")).unique().to_series().drop_nulls().to_list()
