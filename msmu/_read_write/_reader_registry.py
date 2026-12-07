@@ -96,7 +96,8 @@ def read_search_result(
         version: The software version, when the header alone cannot tell the rule variants apart.
         extra_columns: Vendor columns to carry into `.var` under their own names, beyond the
             curated ones (for example `["Precursor.Mz", "Proteotypic"]`). A column the reader
-            already writes, such as `PEP`, is refused; a `/` in a name becomes `_`.
+            already writes, such as `PEP`, is refused, and so is a name msmu reads accessions from
+            (`protein_group`); a `/` in a name becomes `_`.
 
     Returns:
         A `MuData` object with the `psm` modality.

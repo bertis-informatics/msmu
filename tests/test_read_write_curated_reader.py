@@ -26,6 +26,7 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 DIANN_REPORT = DATA_DIR / "diann_dia" / "diann" / "report.parquet"
 SAGE_LFQ_RESULTS = DATA_DIR / "sage_lfq" / "sage" / "results.sage.tsv"
 SAGE_LFQ_QUANTITY = DATA_DIR / "sage_lfq" / "sage" / "lfq.tsv"
+DELPI_RESULTS = DATA_DIR / "delpi" / "pmsm_results.tsv"
 
 requires_apb = pytest.mark.skipif(
     importlib.util.find_spec("apb_catalog") is None, reason="apb-catalog is not installed (pip install 'msmu[apb]')"
@@ -520,6 +521,9 @@ def test_unknown_and_reserved_extra_columns_are_refused():
     curation = _curation(identification={"peptide": "Modified.Sequence", "charge": "charge", "proteins": "Protein.Ids"})
     with pytest.raises(ValueError, match="already writes"):
         CuratedLongReader(["report.tsv"], frame, curation, extra_columns=["charge"])
+    frame = _table(THREE_ROWS, protein_group=["sp|P11111|A_HUMAN", "sp|P22222|B_HUMAN", "sp|P11111|A_HUMAN"])
+    with pytest.raises(ValueError, match="reads protein accessions from.*'engine_protein_group'"):
+        CuratedLongReader(["report.tsv"], frame, _curation(), extra_columns=["protein_group"])
 
 
 def test_stripped_sequence_handles_every_vendor_notation():
@@ -746,6 +750,14 @@ def test_read_search_result_refuses_unknown_and_reserved_extra_columns():
         mm.read_search_result(str(DIANN_REPORT), software="diann", extra_columns=["No.Such.Column"])
     with pytest.raises(ValueError, match="already writes"):
         mm.read_search_result(str(DIANN_REPORT), software="diann", extra_columns=["PEP"])
+
+
+def test_read_search_result_refuses_an_extra_column_named_like_the_accession_columns():
+    """DelPi's raw ``protein_group`` would be read in place of the parsed accessions by map_fasta."""
+    import msmu as mm
+
+    with pytest.raises(ValueError, match="'protein_group' is a name msmu reads protein accessions from"):
+        mm.read_search_result(str(DELPI_RESULTS), software="delpi", extra_columns=["protein_group"])
 
 
 # --- the registry entry point -------------------------------------------------------------------
