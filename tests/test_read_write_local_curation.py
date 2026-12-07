@@ -221,6 +221,18 @@ def test_read_search_result_equals_read_sage_on_the_sample():
     assert "engine_protein_group" not in curated.var.columns
 
 
+def test_a_sage_row_without_a_scan_number_is_refused(tmp_path):
+    table = pl.read_csv(SAGE_RESULTS, separator="\t", infer_schema_length=0).head(30)
+    table = table.with_columns(
+        pl.when(pl.int_range(pl.len()) == 3).then(None).otherwise(pl.col("scannr")).alias("scannr")
+    )
+    path = tmp_path / "results.sage.tsv"
+    table.write_csv(path, separator="\t")
+
+    with pytest.raises(ValueError, match="1 rows have no 'scannr'"):
+        mm.read_search_result(str(path), software="sage")
+
+
 # --- the quantity table next to the identification: Sage's tmt.tsv -----------------------------------
 
 

@@ -444,6 +444,21 @@ def test_a_null_feature_key_is_refused():
         _read(frame, curation)
 
 
+def test_a_null_scan_number_is_refused_like_any_feature_key():
+    frame = _table(THREE_ROWS, scannr=["11", None, "13"])
+    curation = _curation(
+        feature_id_column="scannr",
+        identification={
+            "peptide": "Modified.Sequence",
+            "charge": "Precursor.Charge",
+            "proteins": "Protein.Ids",
+            "scan_num": "scannr",
+        },
+    )
+    with pytest.raises(ValueError, match="1 rows have no 'scannr'"):
+        _read(frame, curation)
+
+
 def test_a_text_scan_column_of_digits_is_read_as_numbers():
     frame = _table(THREE_ROWS, scannr=["00011", "12", "13"])
     psm = _read(frame, _psm_curation_with_scan())

@@ -177,7 +177,7 @@ class CuratedLongReader(SearchResultReader):
         self.decoy_marking: Marking | None = self._marking_in_table(curation.decoy, header)
         self.contaminant_marking: Marking | None = self._marking_in_table(curation.contaminant, header)
         self.scan_style: ScanStyle = self._scan_style(identification_df, curation.identification.get("scan_num"))
-        if curation.feature_id_column is not None and curation.feature_id_column != curation.identification.get("scan_num"):
+        if curation.feature_id_column is not None:
             null_keys = identification_df.get_column(curation.feature_id_column).null_count()
             if null_keys:
                 raise ValueError(
