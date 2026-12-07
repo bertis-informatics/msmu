@@ -159,7 +159,7 @@ def test_fragpipe_tmt_extract_quant_from_raw_keeps_only_channels():
         {
             "Spectrum": ["fileA.00010.00010.2", "fileA.00011.00011.2"],
             "Calculated Peptide Mass": [500.1, 510.2],
-            "observed mass": [500.0, 510.0],
+            "Observed Mass": [500.0, 510.0],
             "Hyperscore": [20.0, 25.0],
             "126": [100.0, 110.0],
             "127N": [200.0, 210.0],

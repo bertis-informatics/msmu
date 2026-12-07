@@ -113,7 +113,7 @@ def test_fragpipe_still_recognises_decoys_by_the_tag_in_its_protein_column(tmp_p
                 "Peptide Length": 9,
                 "Number of Missed Cleavages": 0,
                 "Calculated Peptide Mass": 1000.0 + row_number,
-                "observed mass": 1000.5 + row_number,
+                "Observed Mass": 1000.5 + row_number,
                 "Hyperscore": 20.0 + row_number,
                 "126": 1.0,
                 "127N": 2.0,

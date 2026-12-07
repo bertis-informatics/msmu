@@ -43,7 +43,7 @@ class FragPipeReader(SearchResultReader):
             "Number of Missed Cleavages": "missed_cleavages",
             "Peptide": "stripped_peptide",
             "Calculated Peptide Mass": "calcmass",
-            "observed mass": "expmass",
+            "Observed Mass": "expmass",
             "Hyperscore": "score",
         }
 
@@ -171,7 +171,7 @@ class FragPipeReader(SearchResultReader):
             pl.col("Peptide Length"),  # -> peptide_length
             pl.col("Number of Missed Cleavages"),  # -> missed_cleavages
             pl.col("Calculated Peptide Mass"),  # -> calcmass
-            pl.col("observed mass"),  # -> expmass
+            pl.col("Observed Mass"),  # -> expmass
             pl.col("Hyperscore"),  # -> score
         )
         return out.to_pandas()
@@ -195,7 +195,7 @@ class TmtFragPipeReader(FragPipeReader):
     def _extract_quant_from_raw(self, raw_identification_df: pd.DataFrame) -> pd.DataFrame:
         # Real TMT channels only: raw columns that are neither FragPipe descriptors
         # (desc_cols) nor identification columns the reader renames (_feature_rename_dict
-        # keys, e.g., "observed mass"). Sourcing from the raw frame -- where those columns
+        # keys, e.g., "Observed Mass"). Sourcing from the raw frame -- where those columns
         # still carry their descriptor names -- avoids the old split's leak of renamed
         # identification cols (rt/calcmass/expmass/score) into quant. Re-indexed via
         # _make_unique_index (filename.scan_num) to align with the fresh feature frame.

@@ -119,6 +119,16 @@ class DiannReader(SearchResultReader):
         equivalent ``count("[KR]") - count("[KR]P")``; accession parsing is deduplicated via
         ``replace_strict`` over unique protein-id strings.
         """
+        # The feature id is the run and the precursor, so a run read from two files repeats it; the
+        # sparse assembly below would fail on the repeated index with a pandas error that names
+        # neither the run nor the files.
+        repeated_rows = identification_df.filter((pl.col("Run") + "." + pl.col("Precursor.Id")).is_duplicated())
+        if repeated_rows.height:
+            repeated_runs = repeated_rows.get_column("Run").unique().sort().to_list()
+            raise ValueError(
+                f"{repeated_rows.height} rows repeat a run and precursor (runs: {repeated_runs}); a run must be in "
+                f"one file only. Files read: {self.search_settings.identification_file}"
+            )
         # The mbr flag is computed on the polars frame (it selects the q-value column to rename).
         # Cast Lib.Q.Value before summing: a non-MBR run can leave it entirely empty, which polars
         # types as String (nothing to infer) and would crash .sum(); cast-to-float sums all-null to
@@ -128,7 +138,9 @@ class DiannReader(SearchResultReader):
         has_decoy_column = "Decoy" in identification_df.columns
         q_value_source = "Lib.Q.Value" if self._mbr else "Global.Q.Value"
 
-        uniq = identification_df.select("Protein.Ids").unique().to_series().to_list()
+        # An empty Protein.Ids cell (a tsv report) is null: it stays null in proteins and counts as no
+        # contaminant, as the rule document reads it.
+        uniq = identification_df.select("Protein.Ids").unique().to_series().drop_nulls().to_list()
         parsed_by_group = {value: parse_uniprot_accession_group(value) for value in uniq}
         accession_map = {group: accession for group, (accession, _) in parsed_by_group.items()}
         contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
@@ -139,7 +151,7 @@ class DiannReader(SearchResultReader):
         exprs = [
             pl.col("Protein.Ids").replace_strict(accession_map).alias("proteins"),
             pl.col("Protein.Group").replace_strict(group_accession_map).alias("engine_protein_group"),
-            pl.col("Protein.Ids").replace_strict(contaminant_map).cast(pl.Int64).alias("contaminant"),
+            pl.col("Protein.Ids").replace_strict(contaminant_map).cast(pl.Int64).fill_null(0).alias("contaminant"),
             (
                 pl.col("Stripped.Sequence").str.count_matches("[KR]")
                 - pl.col("Stripped.Sequence").str.count_matches("[KR]P")
