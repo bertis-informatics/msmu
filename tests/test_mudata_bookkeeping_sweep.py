@@ -10,6 +10,7 @@ embedding, scaling, observation filters, FASTA mapping, precursor purity, collap
 adjust_ptm_by_protein, reindex_obs, dt.drop, dt.concat).
 """
 
+from importlib.metadata import version as installed_version
 from pathlib import Path
 
 import anndata as ad
@@ -18,6 +19,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from _mudata_bookkeeping import assert_bookkeeping_is_final
+from packaging.version import Version
 
 import msmu as mm
 from msmu._core._hashing import compute_hash
@@ -25,6 +27,9 @@ from msmu._tools import _pyopenms
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 Q_VALUE_FILTER = {"column": "q_value", "keep": "lt", "value": 0.01}
+# anndata 0.13.5 stopped requiring the obsm frames' index to match obs_names, so copying no longer
+# re-aligns them and the sweep cannot see the stale index reindex_obs leaves (its own, separate defect).
+COPY_REALIGNS_OBSM_INDEX = Version(installed_version("anndata")) < Version("0.13.5")
 
 
 def _apply_q_value_filter(mdata: md.MuData, modality: str, on: str | None = None) -> md.MuData:
@@ -267,6 +272,7 @@ def test_adjust_ptm_by_protein_copies_like_mudata(ptm_mdata: md.MuData, global_m
 
 
 @pytest.mark.xfail(
+    COPY_REALIGNS_OBSM_INDEX,
     strict=True,
     reason="reindex_obs leaves the modality obsm frames on the old obs index; copying re-aligns them (separate defect)",
 )
