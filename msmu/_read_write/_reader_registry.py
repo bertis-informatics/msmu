@@ -60,8 +60,12 @@ def read_search_result(
 ) -> md.MuData:
     """
     Reads a search engine's long result table (one row per run and feature) with the columns a rule
-    document names, and returns a `MuData` object. Experimental: the result is verified against
-    `read_diann` and `read_sage` only, and the rule documents and their names may still change.
+    document names, and returns a `MuData` object. The result equals the engine-specific readers' on
+    DIA-NN 1.8 and 1.9 reports, Sage TMT and LFQ results, MaxQuant TMT `evidence.txt`, FragPipe
+    `psm.tsv` and DelPi tables; a MaxQuant LFQ `evidence.txt` keeps each PSM's `Intensity` in `psm`
+    where `read_maxquant` sums it into a `peptide` modality. The `software` names, the rule
+    documents msmu ships and their `version` values are stable from 0.5.0, so a recorded history
+    replays as it was read.
 
     The column mapping comes from a rule document for `software`: one msmu ships (Sage
     `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi), else apb2's with
@@ -352,8 +356,8 @@ def read_fragpipe(
         label: Label type (`'tmt'` or `'label_free'`).
         acquisition: Acquisition method (`'dda'` or `'dia'`). Note: `'dia'` is not yet implemented.
         quantification_file: Path to `combined_modified_peptide.tsv` file(s) for LFQ intensities.
-        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
             Omit for an identification-only LFQ import. TMT intensities are read from the PSM file.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
 
     Returns:
         A `MuData` object containing the FragPipe data.

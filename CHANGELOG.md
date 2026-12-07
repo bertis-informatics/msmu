@@ -8,8 +8,8 @@ from git tags via setuptools-scm.
 
 ### Added
 
-- **`mm.read_search_result` reads any long search-result table a rule document describes
-  (experimental).** The column mapping comes from apb2's rule and apb-catalog's entries
+- **`mm.read_search_result` reads any long search-result table a rule document describes.**
+  The column mapping comes from apb2's rule and apb-catalog's entries
   (`pip install "msmu[apb]"`), or
   from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
   FragPipe `psm.tsv`, DelPi); msmu reads the file itself into `psm`, a PSM table indexed by run
@@ -18,7 +18,9 @@ from git tags via setuptools-scm.
   writes separately (Sage `tmt.tsv` into the `psm` channels, Sage `lfq.tsv` and FragPipe
   `combined_modified_peptide.tsv` into a `peptide` modality); TMT channels inside the table are
   read without it. The result equals the engine-specific readers' on the DIA-NN tutorial report,
-  the Sage samples and MaxQuant, FragPipe and DelPi tables.
+  the Sage samples and MaxQuant, FragPipe and DelPi tables. The `software` names, the rule
+  documents msmu ships and their `version` values are stable from this release; a later change
+  comes as an alias, so a recorded history replays as it was read.
 - **Readers carry the engine's own protein group as `engine_protein_group`** when the engine
   reports one next to the accessions (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`,
   FragPipe `Protein`; a rule document's `protein_assignment` column), parsed like `proteins`.
