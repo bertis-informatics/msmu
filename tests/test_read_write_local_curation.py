@@ -233,6 +233,14 @@ def test_a_sage_row_without_a_scan_number_is_refused(tmp_path):
         mm.read_search_result(str(path), software="sage")
 
 
+def test_a_header_only_table_is_refused_naming_the_file(tmp_path):
+    path = tmp_path / "results.sage.tsv"
+    pl.read_csv(SAGE_RESULTS, separator="\t", n_rows=0).write_csv(path, separator="\t")
+
+    with pytest.raises(ValueError, match=r"no rows, only a header.*results\.sage\.tsv"):
+        mm.read_search_result(str(path), software="sage")
+
+
 # --- the quantity table next to the identification: Sage's tmt.tsv -----------------------------------
 
 

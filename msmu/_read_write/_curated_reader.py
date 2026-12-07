@@ -167,6 +167,9 @@ class CuratedLongReader(SearchResultReader):
             )
         self.curation = curation
         self.quantity = quantity
+        if identification_df.height == 0:
+            files = identification_file if isinstance(identification_file, list) else [identification_file]
+            raise ValueError(f"the table has no rows, only a header: {', '.join(str(file) for file in files)}")
         identification_df = self._without_excluded_rows(identification_df)
         if self.embedded_quantity:
             quantification_df = identification_df
