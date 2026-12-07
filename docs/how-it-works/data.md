@@ -76,6 +76,12 @@ Supply files, not output-directory placeholders. MaxQuant/FragPipe DIA and DIA-N
 supply peptide intensities: add quantification with [`io.add_quant`](../reference/io/add_quant.md) as shown in the
 [FlashLFQ section of the DDA-LFQ tutorial](../tutorials/dda-lfq.ipynb#optional-quantification-with-flashlfq) before quantitative analysis.
 
+`read_search_result` gives the same result as the engine-specific reader of each table, with one
+difference: on a MaxQuant LFQ `evidence.txt` it keeps each PSM's `Intensity` in `psm` (sparse, one
+run per PSM) and leaves the peptide table to [`to_peptide`](../reference/pp/to_peptide.md), where
+`read_maxquant(label="label_free")` sums the intensities per peptide and run into a `peptide`
+modality itself.
+
 - Inputs
     - `identification_file`: A file path to identification data
     - `quantification_file`: A file path to quantification data (if applicable) (for tools outputting separate quantification files like Sage)

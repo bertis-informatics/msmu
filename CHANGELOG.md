@@ -17,8 +17,10 @@ from git tags via setuptools-scm.
   the software and `extra_columns` for the rest. `quantification_file` reads a quantity the engine
   writes separately (Sage `tmt.tsv` into the `psm` channels, Sage `lfq.tsv` and FragPipe
   `combined_modified_peptide.tsv` into a `peptide` modality); TMT channels inside the table are
-  read without it. The result equals the engine-specific readers' on the DIA-NN tutorial report,
-  the Sage samples and MaxQuant, FragPipe and DelPi tables. The `software` names, the rule
+  read without it. The result equals the engine-specific readers' on DIA-NN reports, Sage TMT and
+  LFQ results, MaxQuant TMT `evidence.txt`, FragPipe `psm.tsv` and DelPi tables; a MaxQuant LFQ
+  `evidence.txt` keeps each PSM's `Intensity` in `psm`, where `read_maxquant` sums it per peptide
+  and run into a `peptide` modality. The `software` names, the rule
   documents msmu ships and their `version` values are stable from this release; a later change
   comes as an alias, so a recorded history replays as it was read.
 - **Readers carry the engine's own protein group as `engine_protein_group`** when the engine
