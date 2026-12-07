@@ -94,6 +94,15 @@ from git tags via setuptools-scm.
 
 ### Fixed
 
+- **`read_maxquant(label="tmt")` reads 0-based reporter columns.** MaxQuant before 1.6.3.3 numbers
+  `Reporter intensity corrected` from 0; every channel was shifted by one label and the last kept
+  its column name. The columns are named in the order of their number, as the rule document reads
+  them.
+- **`read_fragpipe` reads FragPipe's `Observed Mass` column.** It looked for `observed mass`, which
+  no `psm.tsv` has, and refused every real file.
+- **`read_diann` reads an empty `Protein.Ids` cell and names a run read from two files.** The empty
+  cell raised from the accession parser; the repeated run raised a pandas indexing error and now a
+  `ValueError` with the run and the files.
 - **`read_search_result(software="delpi")` reads the current DelPi output.** The quantity comes
   from `ms2_quantity`, the retention time from `observed_rt`, the engine's protein group from
   `protein_group`, and the peptide is written without DelPi's cleavage markers (`_`, `<`, `.`,

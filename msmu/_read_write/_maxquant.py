@@ -1,3 +1,4 @@
+import re
 from collections.abc import Sequence
 from pathlib import Path
 import pandas as pd
@@ -10,6 +11,9 @@ from ._base_reader import (
 )
 from .._utils.fasta import parse_uniprot_accession_group
 from . import label_info
+
+# MaxQuant's reporter columns, numbered from 1 since 1.6.3.3 and from 0 before.
+REPORTER_COLUMN_PATTERN = re.compile(r"^Reporter intensity corrected (\d+)$")
 
 
 class MaxQuantDataFrameConverter(SearchResultDataFrameConverter):
@@ -157,13 +161,17 @@ class MaxTmtReader(MaxQuantReader):
         return quant
 
     def _make_rename_dict_for_obs(self, quantification_df: pd.DataFrame) -> dict:
-        plex = len(quantification_df.columns)
+        """Name the reporter columns in the order of their numeric suffix: the first is the first
+        channel of the plex whether MaxQuant numbered them from 1 (since 1.6.3.3) or from 0, as the
+        rule document reads them. A column outside the pattern keeps its name."""
+        reporter_columns = sorted(
+            (column for column in quantification_df.columns if REPORTER_COLUMN_PATTERN.match(column)),
+            key=lambda column: int(REPORTER_COLUMN_PATTERN.match(column).group(1)),
+        )
+        plex = len(reporter_columns)
         tmt_labels = [label_info.to_sdrf_channel_label(reporter) for reporter in getattr(label_info, f"Tmt{plex}").label]
-        mq_labels = [f"Reporter intensity corrected {x}" for x in range(1, plex + 1)]
 
-        channel_dict = {mq_col: tmt for mq_col, tmt in zip(mq_labels, tmt_labels)}
-
-        return channel_dict
+        return dict(zip(reporter_columns, tmt_labels))
 
 
 class MaxLfqReader(MaxQuantReader):

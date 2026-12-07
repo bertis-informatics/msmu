@@ -91,7 +91,7 @@ def _maxquant_evidence(path: Path, *, channels: int = 0) -> Path:
 
 def _fragpipe_psm(path: Path, *, channels: tuple[str, ...] = ()) -> Path:
     """Six PSMs over two runs; an unmodified peptide has an empty ``Modified Peptide``, one row maps
-    extra proteins. ``observed mass`` doubles ``Observed Mass`` for the old reader, which expects it."""
+    extra proteins."""
     runs = ["runA", "runA", "runA", "runB", "runB", "runB"]
     frame = pd.DataFrame(
         {
@@ -103,7 +103,6 @@ def _fragpipe_psm(path: Path, *, channels: tuple[str, ...] = ()) -> Path:
             "Charge": [2, 2, 3, 2, 2, 3],
             "Retention": [600.0 + 60 * i for i in range(6)],
             "Observed Mass": [1000.5 + i for i in range(6)],
-            "observed mass": [1000.5 + i for i in range(6)],
             "Calculated Peptide Mass": [1000.0 + i for i in range(6)],
             "Expectation": [1e-5] * 6,
             "Hyperscore": [20.0 + i for i in range(6)],
