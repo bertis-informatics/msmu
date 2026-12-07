@@ -500,9 +500,9 @@ class CuratedLongReader(SearchResultReader):
         if "proteins" in mapping:
             protein_source = self._identification_source("proteins")
             unique_groups = identification_df.select(protein_source.alias("proteins")).unique().to_series().to_list()
-            parsed_by_group = {
-                value: parse_uniprot_accession_group(value) for value in unique_groups if value is not None
-            }
+            # An empty string is no group (DIA-NN's parquet writes one where its tsv has a null); it
+            # is read as missing, not as the accession "".
+            parsed_by_group = {value: parse_uniprot_accession_group(value) for value in unique_groups if value}
             accession_map = {group: accession for group, (accession, _) in parsed_by_group.items()}
             contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
             proteins = protein_source.replace_strict(accession_map, default=None).alias("proteins")
@@ -517,9 +517,7 @@ class CuratedLongReader(SearchResultReader):
         if "engine_protein_group" in mapping:
             group_source = self._identification_source("engine_protein_group")
             unique_groups = identification_df.select(group_source.alias("group")).unique().to_series().to_list()
-            group_accession_map = {
-                value: parse_uniprot_accession_group(value)[0] for value in unique_groups if value is not None
-            }
+            group_accession_map = {value: parse_uniprot_accession_group(value)[0] for value in unique_groups if value}
             expressions.append(group_source.replace_strict(group_accession_map, default=None).alias("engine_protein_group"))
         return expressions
 

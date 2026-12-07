@@ -459,6 +459,24 @@ def test_a_null_scan_number_is_refused_like_any_feature_key():
         _read(frame, curation)
 
 
+def test_an_empty_protein_group_is_read_as_missing():
+    rows = [THREE_ROWS[0], ("a", "QQQK", 3, "", 20.0), THREE_ROWS[2]]
+    curation = _curation(
+        identification={
+            "peptide": "Modified.Sequence",
+            "charge": "Precursor.Charge",
+            "proteins": "Protein.Ids",
+            "engine_protein_group": "Protein.Ids",
+        }
+    )
+
+    psm = _read(_table(rows), curation)
+
+    assert psm.var["proteins"].isna().tolist() == [False, True, False]
+    assert psm.var["engine_protein_group"].isna().tolist() == [False, True, False]
+    assert psm.var["contaminant"].tolist() == [0, 0, 0]
+
+
 def test_a_text_scan_column_of_digits_is_read_as_numbers():
     frame = _table(THREE_ROWS, scannr=["00011", "12", "13"])
     psm = _read(frame, _psm_curation_with_scan())
