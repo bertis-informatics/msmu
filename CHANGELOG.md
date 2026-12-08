@@ -9,8 +9,7 @@ from git tags via setuptools-scm.
 ### Added
 
 - **`mm.read_search_result` reads any long search-result table a rule document describes.**
-  The column mapping comes from apb2's rule and apb-catalog's entries
-  (`pip install "msmu[apb]"`), or
+  The column mapping comes from apb2's rule and apb-catalog's entries, or
   from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
   FragPipe `psm.tsv`, DelPi); msmu reads the file itself into `psm`, a PSM table indexed by run
   and scan, a precursor table by run, peptide and charge, with the same `.var` columns whatever
@@ -50,6 +49,8 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **apb-catalog is a dependency.** `read_search_result` reads DIA-NN, Spectronaut and the other
+  engines apb2 packages rules for without an extra; the `msmu[apb]` extra is gone.
 - **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,
   `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant` always, then
   `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,

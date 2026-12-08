@@ -13,8 +13,7 @@ the :class:`~msmu._read_write._curation.ColumnCuration` a msmu reader needs, wit
 Only APB's name lookups are used: ``apb2.api.get_rules``, ``apb2.api.packaged_rule_declarations``
 and ``apb_catalog.api.catalog_table``. apb2's parser, which pivots a vendor table into an
 ion-by-run matrix, is never called; msmu keeps its own long ``psm`` layout and reads the file
-itself. The APB packages are an optional dependency (``pip install "msmu[apb]"``) and are imported
-on use only.
+itself. The APB packages are imported on use only.
 """
 
 from __future__ import annotations
@@ -54,11 +53,9 @@ def _load_apb_modules() -> tuple[Any, Any]:
     # apb-catalog imports apb2, pydantic and cyclopts (measured 0.95 s cold on 0.1.6; 2.9 s on
     # 0.1.5, which also loaded DuckDB), so the import happens here, on first use, never at
     # ``import msmu``.
-    try:
-        import apb2.api as apb2_api
-        import apb_catalog.api as apb_catalog_api
-    except ImportError as error:
-        raise ImportError('APB curation needs the optional dependency: pip install "msmu[apb]"') from error
+    import apb2.api as apb2_api
+    import apb_catalog.api as apb_catalog_api
+
     return apb2_api, apb_catalog_api
 
 
@@ -104,7 +101,7 @@ def _installed_version(distribution_name: str) -> str:
 
 
 def packaged_software() -> list[str]:
-    """The software slugs apb2 packages rules for (needs the optional dependency ``msmu[apb]``)."""
+    """The software slugs apb2 packages rules for."""
     return sorted(_software_rules_by_slug())
 
 

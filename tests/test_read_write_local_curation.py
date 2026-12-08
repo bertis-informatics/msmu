@@ -22,7 +22,7 @@ from msmu._read_write._local_curation import (
     shipped_documents_misfit,
 )
 
-from test_read_write_curated_reader import _assert_same_values, requires_apb
+from test_read_write_curated_reader import _assert_same_values
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 SAGE_RESULTS = DATA_DIR / "sage_lfq" / "sage" / "results.sage.tsv"
@@ -144,7 +144,6 @@ def _sample_table(document_path: str, tmp_path: Path) -> Path:
     raise KeyError(document_path)
 
 
-@requires_apb
 def test_shipped_documents_meant_for_upstream_compile_with_apb2(tmp_path):
     """apb2 compiles the documents meant for upstream on their sample tables, as its converter would,
     so they stay documents apb2 accepts. The others are msmu's own (see MSMU_ONLY_DOCUMENTS)."""

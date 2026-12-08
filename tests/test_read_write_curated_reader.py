@@ -1,13 +1,11 @@
 """The curated long reader: a curation names the columns, msmu reads the table.
 
 The reader's own behaviour is tested on small in-memory tables with a hand-written curation and
-needs no APB package. The APB provider and the equivalence with `read_diann` need `apb-catalog`
-(`pip install "msmu[apb]"`) and skip without it.
+needs no APB package; the APB provider and the equivalence with `read_diann` read apb-catalog's entries.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
@@ -27,11 +25,6 @@ DIANN_REPORT = DATA_DIR / "diann_dia" / "diann" / "report.parquet"
 SAGE_LFQ_RESULTS = DATA_DIR / "sage_lfq" / "sage" / "results.sage.tsv"
 SAGE_LFQ_QUANTITY = DATA_DIR / "sage_lfq" / "sage" / "lfq.tsv"
 DELPI_RESULTS = DATA_DIR / "delpi" / "pmsm_results.tsv"
-
-requires_apb = pytest.mark.skipif(
-    importlib.util.find_spec("apb_catalog") is None, reason="apb-catalog is not installed (pip install 'msmu[apb]')"
-)
-
 
 # --- the reader on hand-written curations -------------------------------------------------------
 
@@ -621,7 +614,6 @@ def _diann_header() -> list[str]:
     return pl.scan_parquet(DIANN_REPORT).collect_schema().names()
 
 
-@requires_apb
 def test_apb_curation_resolves_diann_columns_by_meaning():
     from msmu._read_write._apb_curation import apb_curation
 
@@ -656,7 +648,6 @@ def test_apb_curation_resolves_diann_columns_by_meaning():
     assert "DIA-NN/*/peptidoform_ion/var/-/ProForma_peptidoform" in curation.provenance["catalog_entry_ids"]
 
 
-@requires_apb
 def test_apb_curation_selects_the_variant_by_version_or_header():
     from msmu._read_write._apb_curation import apb_curation
 
@@ -674,7 +665,6 @@ def test_apb_curation_selects_the_variant_by_version_or_header():
         apb_curation("not-a-search-engine", header)
 
 
-@requires_apb
 def test_apb_curation_takes_the_acquisition_from_the_catalog_when_the_rule_says_unknown():
     """A DIA-NN 1.9 report (no ``PG.TopN``, no ``Decoy``, ``PG.Normalised`` present) fits the
     ``v1_8`` rule, whose signature declares the acquisition ``unknown``; the catalog assigns that
@@ -689,7 +679,6 @@ def test_apb_curation_takes_the_acquisition_from_the_catalog_when_the_rule_says_
     assert curation.acquisition == "dia"
 
 
-@requires_apb
 def test_apb_maxquant_evidence_carries_no_engine_protein_group():
     """apb2's MaxQuant rule assigns proteins from proteinGroups.txt's ``Protein IDs`` and falls back
     to evidence.txt's ``Proteins``; evidence.txt read alone would carry the accessions twice."""
@@ -715,7 +704,6 @@ def _assert_same_values(left: pd.Series, right: pd.Series, column: str) -> None:
         assert (left.astype(str).to_numpy() == right.astype(str).to_numpy()).all(), column
 
 
-@requires_apb
 def test_read_search_result_equals_read_diann_on_the_tutorial_report(tmp_path):
     import msmu as mm
 
@@ -757,7 +745,6 @@ def test_read_search_result_equals_read_diann_on_the_tutorial_report(tmp_path):
     assert reloaded["psm"].uns["curation"]["columns"]["filename"] == "Run"
 
 
-@requires_apb
 def test_read_search_result_carries_extra_columns_into_var():
     import msmu as mm
 
@@ -775,7 +762,6 @@ def test_read_search_result_carries_extra_columns_into_var():
     assert curated.uns["curation"]["extra_columns"] == ["Precursor.Mz", "Proteotypic"]
 
 
-@requires_apb
 def test_read_search_result_refuses_unknown_and_reserved_extra_columns():
     import msmu as mm
 
@@ -818,17 +804,6 @@ def test_an_unknown_software_is_refused_with_the_known_ones(monkeypatch):
         rr.read_search_result("report.parquet", software="sgae")
 
 
-def test_an_unknown_software_without_apb_names_the_shipped_ones_and_the_extra(monkeypatch):
-    from msmu._read_write import _reader_registry as rr
-
-    def no_apb():
-        raise ImportError("apb2 is not installed")
-
-    monkeypatch.setattr(rr, "packaged_software", no_apb)
-    with pytest.raises(ValueError, match=r"msmu ships documents for \['delpi', 'fragpipe', 'maxquant', 'sage'\].*msmu\[apb\]"):
-        rr.read_search_result("report.parquet", software="sgae")
-
-
 def test_read_search_result_is_exported():
     import msmu as mm
 
@@ -837,7 +812,6 @@ def test_read_search_result_is_exported():
     assert callable(mm.io.read_search_result)
 
 
-@requires_apb
 def test_apb_quantity_curation_reads_sage_lfq_at_the_peptide_level():
     from msmu._read_write._apb_curation import apb_quantity_curation
 
@@ -854,7 +828,6 @@ def test_apb_quantity_curation_reads_sage_lfq_at_the_peptide_level():
     assert quantity.missing_at_or_below == 0.0
 
 
-@requires_apb
 def test_read_search_result_equals_read_sage_lfq_on_the_sample():
     import msmu as mm
 

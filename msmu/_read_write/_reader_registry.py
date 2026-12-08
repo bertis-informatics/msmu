@@ -31,17 +31,11 @@ def _as_file_list(identification_file: str | Path | list) -> list:
 
 def _check_software_is_known(software: str) -> None:
     """Refuse a software no rule document covers, naming the ones that are covered: the documents
-    msmu ships, and apb2's packaged rules when the optional dependency is installed."""
+    msmu ships and apb2's packaged rules."""
     slug = software_slug(software)
     if slug in shipped_software():
         return
-    try:
-        packaged = packaged_software()
-    except ImportError as error:
-        raise ValueError(
-            f"no rule document for {software!r}: msmu ships documents for {shipped_software()}; "
-            'reading other software needs the optional dependency (pip install "msmu[apb]")'
-        ) from error
+    packaged = packaged_software()
     if slug not in packaged:
         raise ValueError(
             f"no rule document for {software!r}: msmu ships documents for {shipped_software()}, "
@@ -69,8 +63,7 @@ def read_search_result(
 
     The column mapping comes from a rule document for `software`: one msmu ships (Sage
     `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi), else apb2's with
-    apb-catalog's entries (DIA-NN, Spectronaut, AlphaDIA, ...; requires the optional dependency
-    `msmu[apb]`). It says which
+    apb-catalog's entries (DIA-NN, Spectronaut, AlphaDIA, ...). It says which
     column is the run, the peptide, the charge, the proteins, the decoy flag, the identification
     scores and the quantity, so no engine-specific reader is needed. The table is read by msmu into
     the long `psm` layout; APB's parser is not used, and the raw table is not kept in `.varm`. A
@@ -110,7 +103,7 @@ def read_search_result(
     if curation is None:
         try:
             curation = apb_curation(software, identification_df_.columns, version=version)
-        except (ImportError, ValueError) as error:
+        except ValueError as error:
             # msmu ships documents for this software, and none fits the table: say why each does
             # not, rather than that APB has no rule for it.
             misfits = shipped_documents_misfit(software, identification_df_.columns, version=version)
