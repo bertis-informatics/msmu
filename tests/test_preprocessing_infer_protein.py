@@ -243,7 +243,7 @@ def test_infer_protein_engine_refuses_a_bare_decoy_prefix_as_a_group():
 def test_infer_protein_on_the_tutorial_report_keeps_the_parsimony_types_and_the_engine_groups():
     import msmu as mm
 
-    mdata = mm.pp.to_peptide(mm.read_diann(identification_file=str(DIANN_TUTORIAL_REPORT)), calculate_q=False)
+    mdata = mm.pp.to_peptide(mm.read_search_result(str(DIANN_TUTORIAL_REPORT), software="diann"), calculate_q=False)
 
     parsimony = mm.pp.infer_protein(mdata).mod["peptide"].var
     # The rule reproduces the former ";" test on parsimony's own output.

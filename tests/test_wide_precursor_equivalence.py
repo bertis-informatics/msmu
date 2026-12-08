@@ -97,7 +97,7 @@ def _assert_same_quantification(wide_modality: AnnData, long_modality: AnnData) 
 
 @pytest.mark.parametrize("score_column, threshold", [("q_value", 0.005), ("PEP", 0.01)])
 def test_wide_precursor_rolls_up_to_the_long_psm_quantification_and_scores(score_column, threshold):
-    long_mdata = mm.read_diann(identification_file=str(DIANN_REPORT))
+    long_mdata = mm.read_search_result(str(DIANN_REPORT), software="diann")
     wide_mdata = _convert_long_psm_to_wide_precursor(long_mdata)
     assert wide_mdata["precursor"].n_vars < long_mdata["psm"].n_vars
 

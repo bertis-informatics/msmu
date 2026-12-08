@@ -63,12 +63,12 @@ def _write_maxquant_tmt_file(path, scan_numbers) -> None:
         (["101", "", "103"], "one null scan"),
     ],
 )
-def test_read_maxquant_write_h5mu_round_trips(tmp_path, scan_numbers, case):
-    """read_maxquant -> write_h5mu -> read_h5mu succeeds and preserves .X, var and varm."""
+def test_reader_write_h5mu_round_trips(tmp_path, scan_numbers, case):
+    """read_search_result -> write_h5mu -> read_h5mu succeeds and preserves .X, var and varm."""
     source = tmp_path / "msms.txt"
     _write_maxquant_tmt_file(source, scan_numbers)
 
-    mdata = mm.read_maxquant(str(source), label="tmt", acquisition="dda", extra_columns=[SCAN_COLUMN])
+    mdata = mm.read_search_result(str(source), software="maxquant", extra_columns=[SCAN_COLUMN])
     assert mdata["psm"].shape == (PLEX, len(scan_numbers)), f"features lost before write ({case})"
     assert "search_result" not in mdata["psm"].varm, "the raw table is no longer kept"
 

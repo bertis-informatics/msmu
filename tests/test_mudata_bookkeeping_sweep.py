@@ -81,7 +81,10 @@ def _summarisation_steps(top_n_rank: dict, protein_kwargs: dict) -> list[tuple[s
 def _dia_lfq_steps() -> list[tuple[str, callable]]:
     dataset = DATA_DIR / "diann_dia"
     return [
-        ("read_diann", lambda _: mm.read_diann(identification_file=str(dataset / "diann" / "report.parquet"))),
+        (
+            "read_search_result",
+            lambda _: mm.read_search_result(str(dataset / "diann" / "report.parquet"), software="diann"),
+        ),
         ("attach_sdrf", lambda m: mm.pp.attach_sdrf(m, dataset / "meta.sdrf.tsv", validate=False)),
         ("apply_sdrf_to_obs", lambda m: mm.pp.apply_sdrf_to_obs(m)),
         ("apply_filter psm", lambda m: _apply_q_value_filter(m, "psm")),
@@ -118,7 +121,10 @@ def test_annotation_tool_and_observation_filter_calls_copy_like_mudata() -> None
     and an observation filter that drops samples from one modality only."""
     dataset = DATA_DIR / "diann_dia"
     steps = [
-        ("read_diann", lambda _: mm.read_diann(identification_file=str(dataset / "diann" / "report.parquet"))),
+        (
+            "read_search_result",
+            lambda _: mm.read_search_result(str(dataset / "diann" / "report.parquet"), software="diann"),
+        ),
         ("attach_sdrf", lambda m: mm.pp.attach_sdrf(m, dataset / "meta.sdrf.tsv", validate=False)),
         ("apply_sdrf_to_obs", lambda m: mm.pp.apply_sdrf_to_obs(m, order_obs=False)),
         ("add_filter psm", lambda m: mm.pp.add_filter(m, modality="psm", **Q_VALUE_FILTER)),
@@ -144,11 +150,11 @@ def test_dda_lfq_pipeline_copies_like_mudata() -> None:
     dataset = DATA_DIR / "sage_lfq"
     steps = [
         (
-            "read_sage",
-            lambda _: mm.read_sage(
-                identification_file=str(dataset / "sage" / "results.sage.tsv"),
+            "read_search_result",
+            lambda _: mm.read_search_result(
+                str(dataset / "sage" / "results.sage.tsv"),
+                software="sage",
                 quantification_file=str(dataset / "sage" / "lfq.tsv"),
-                label="label_free",
             ),
         ),
         ("attach_sdrf", lambda m: mm.pp.attach_sdrf(m, dataset / "meta.sdrf.tsv", validate=False)),
@@ -164,7 +170,7 @@ def test_dda_lfq_pipeline_copies_like_mudata() -> None:
         # drops samples from the middle modality only; psm and protein keep every sample
         ("apply_filter peptide on obs", lambda m: _apply_obs_filter(m, "peptide", "factor value[condition]", "G1")),
     ]
-    # read_sage with an LFQ table already creates a peptide modality, so to_peptide replaces it.
+    # read_search_result with an LFQ table already creates a peptide modality, so to_peptide replaces it.
     _run_and_check(steps)
 
 
@@ -177,11 +183,11 @@ def test_tmt_pipeline_with_split_tmt_copies_like_mudata() -> None:
 
     steps = [
         (
-            "read_sage tmt",
-            lambda _: mm.read_sage(
-                identification_file=str(dataset / "sage" / "results.sage.tsv"),
+            "read_search_result tmt",
+            lambda _: mm.read_search_result(
+                str(dataset / "sage" / "results.sage.tsv"),
+                software="sage",
                 quantification_file=str(dataset / "sage" / "tmt.tsv"),
-                label="tmt",
             ),
         ),
         ("attach_sdrf", lambda m: mm.pp.attach_sdrf(m, dataset / "meta.sdrf.tsv", validate=False)),
