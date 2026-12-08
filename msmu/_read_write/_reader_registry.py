@@ -31,17 +31,11 @@ def _as_file_list(identification_file: str | Path | list) -> list:
 
 def _check_software_is_known(software: str) -> None:
     """Refuse a software no rule document covers, naming the ones that are covered: the documents
-    msmu ships, and apb2's packaged rules when the optional dependency is installed."""
+    msmu ships and apb2's packaged rules."""
     slug = software_slug(software)
     if slug in shipped_software():
         return
-    try:
-        packaged = packaged_software()
-    except ImportError as error:
-        raise ValueError(
-            f"no rule document for {software!r}: msmu ships documents for {shipped_software()}; "
-            'reading other software needs the optional dependency (pip install "msmu[apb]")'
-        ) from error
+    packaged = packaged_software()
     if slug not in packaged:
         raise ValueError(
             f"no rule document for {software!r}: msmu ships documents for {shipped_software()}, "
@@ -60,13 +54,16 @@ def read_search_result(
 ) -> md.MuData:
     """
     Reads a search engine's long result table (one row per run and feature) with the columns a rule
-    document names, and returns a `MuData` object. Experimental: the result is verified against
-    `read_diann` and `read_sage` only, and the rule documents and their names may still change.
+    document names, and returns a `MuData` object. The result equals the engine-specific readers' on
+    DIA-NN 1.8 and 1.9 reports, Sage TMT and LFQ results, MaxQuant TMT `evidence.txt`, FragPipe
+    `psm.tsv` and DelPi tables; a MaxQuant LFQ `evidence.txt` keeps each PSM's `Intensity` in `psm`
+    where `read_maxquant` sums it into a `peptide` modality. The `software` names, the rule
+    documents msmu ships and their `version` values are stable from 0.5.0, so a recorded history
+    replays as it was read.
 
     The column mapping comes from a rule document for `software`: one msmu ships (Sage
     `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi), else apb2's with
-    apb-catalog's entries (DIA-NN, Spectronaut, AlphaDIA, ...; requires the optional dependency
-    `msmu[apb]`). It says which
+    apb-catalog's entries (DIA-NN, Spectronaut, AlphaDIA, ...). It says which
     column is the run, the peptide, the charge, the proteins, the decoy flag, the identification
     scores and the quantity, so no engine-specific reader is needed. The table is read by msmu into
     the long `psm` layout; APB's parser is not used, and the raw table is not kept in `.varm`. A
@@ -92,7 +89,8 @@ def read_search_result(
         version: The software version, when the header alone cannot tell the rule variants apart.
         extra_columns: Vendor columns to carry into `.var` under their own names, beyond the
             curated ones (for example `["Precursor.Mz", "Proteotypic"]`). A column the reader
-            already writes, such as `PEP`, is refused; a `/` in a name becomes `_`.
+            already writes, such as `PEP`, is refused, and so is a name msmu reads accessions from
+            (`protein_group`); a `/` in a name becomes `_`.
 
     Returns:
         A `MuData` object with the `psm` modality.
@@ -105,7 +103,7 @@ def read_search_result(
     if curation is None:
         try:
             curation = apb_curation(software, identification_df_.columns, version=version)
-        except (ImportError, ValueError) as error:
+        except ValueError as error:
             # msmu ships documents for this software, and none fits the table: say why each does
             # not, rather than that APB has no rule for it.
             misfits = shipped_documents_misfit(software, identification_df_.columns, version=version)
@@ -352,8 +350,8 @@ def read_fragpipe(
         label: Label type (`'tmt'` or `'label_free'`).
         acquisition: Acquisition method (`'dda'` or `'dia'`). Note: `'dia'` is not yet implemented.
         quantification_file: Path to `combined_modified_peptide.tsv` file(s) for LFQ intensities.
-        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
             Omit for an identification-only LFQ import. TMT intensities are read from the PSM file.
+        extra_columns: Vendor columns to carry into `.var` under their own names (a `/` in a name becomes `_`).
 
     Returns:
         A `MuData` object containing the FragPipe data.

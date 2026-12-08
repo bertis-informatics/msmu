@@ -13,6 +13,7 @@ from .._utils._mudata import copy_mudata
 from .._utils._anndata import _get_target_feature_mask, _require_columns
 from .._utils._deprecation import warn_deprecated
 from .._utils._pandas import split_delimited_strings
+from .._utils.fasta import CANONICAL_DECOY_PREFIX
 from ..logging_utils import get_logger
 
 logger = get_logger(__name__)
@@ -134,7 +135,8 @@ def _resolve_deprecated_argument(name: str, value: str | None, default: str) -> 
 
 def _require_engine_protein_group(var: pd.DataFrame, modality: str) -> None:
     """Every row needs the engine's group: the column, and a value in it. An empty string is no
-    value: read_diann writes one for a precursor DIA-NN put in no group."""
+    value: read_diann writes one for a precursor DIA-NN put in no group, and a reader that prefixed
+    the decoys before parsing left a bare decoy prefix where a decoy's group was empty."""
     if ENGINE_PROTEIN_GROUP_COLUMN not in var.columns:
         raise ValueError(
             f"{modality}.var has no '{ENGINE_PROTEIN_GROUP_COLUMN}' column, so there is no engine protein group to "
@@ -143,13 +145,16 @@ def _require_engine_protein_group(var: pd.DataFrame, modality: str) -> None:
             "method='parsimony'."
         )
     engine_groups = var[ENGINE_PROTEIN_GROUP_COLUMN]
-    peptides_without_group = int((engine_groups.isna() | (engine_groups == "")).sum())
+    peptides_without_group = int(
+        (engine_groups.isna() | (engine_groups == "") | (engine_groups == CANONICAL_DECOY_PREFIX)).sum()
+    )
     if peptides_without_group:
         raise ValueError(
             f"{peptides_without_group} peptides of {modality} have no '{ENGINE_PROTEIN_GROUP_COLUMN}': the engine "
             "assigned them to no protein group (DIA-NN leaves Protein.Group empty for a precursor whose protein did "
-            "not pass its protein-level FDR). Remove them first: mm.pp.filter(mdata, "
-            f"'{modality}', on='var', column='{ENGINE_PROTEIN_GROUP_COLUMN}', keep='ne', value='')."
+            f"not pass its protein-level FDR; a bare '{CANONICAL_DECOY_PREFIX}' is such a decoy row). Remove them "
+            f"first: mm.pp.filter(mdata, '{modality}', on='var', column='{ENGINE_PROTEIN_GROUP_COLUMN}', keep='ne', "
+            f"value='') and, for the decoys, value='{CANONICAL_DECOY_PREFIX}'."
         )
 
 

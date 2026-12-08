@@ -17,7 +17,7 @@ from ..logging_utils import get_logger
 from .._core._blockdiag import SparseQuantFrame
 from .._core._sources import is_url, open_source
 from .._core._tabular import read_delimited
-from .._utils._anndata import DECOY_COLUMN
+from .._utils._anndata import ACCESSION_COLUMN_PREFERENCE, DECOY_COLUMN
 from .._utils.fasta import add_decoy_prefix
 from .._utils.peptide import (
     _calc_exp_mz,
@@ -270,6 +270,14 @@ class SearchResultReader:
             if raw_column in reserved_names:
                 raise ValueError(
                     f"extra column {raw_column!r} is a name the reader already writes to .var; it is there already"
+                )
+            # Later steps read the accessions from the first of these columns they find, so a raw
+            # column carried under one of them would be read in place of the parsed accessions.
+            if raw_column in ACCESSION_COLUMN_PREFERENCE:
+                raise ValueError(
+                    f"extra column {raw_column!r} is a name msmu reads protein accessions from "
+                    f"({', '.join(ACCESSION_COLUMN_PREFERENCE)}); the engine's protein group is carried as "
+                    "'engine_protein_group'"
                 )
             # h5py uses "/" as its group separator, so such a name could not be written.
             var_name = raw_column.replace("/", "_")

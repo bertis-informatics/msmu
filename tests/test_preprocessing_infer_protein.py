@@ -230,6 +230,16 @@ def test_infer_protein_engine_refuses_a_peptide_without_a_group_and_the_hinted_f
     assert out.mod["peptide"].var["protein_group"].tolist() == ["P1", "P4"]
 
 
+def test_infer_protein_engine_refuses_a_bare_decoy_prefix_as_a_group():
+    # A reader that prefixed the decoys before parsing left "decoy_" where a decoy's group was empty.
+    mdata = _make_target_and_decoy_peptide_mdata(
+        peptides=["pep1", "dpep1"], proteins=["P1", "decoy_P1"], decoy=[0, 1], engine_protein_groups=["P1", "decoy_"]
+    )
+
+    with pytest.raises(ValueError, match="1 peptides of peptide have no 'engine_protein_group'.*value='decoy_'"):
+        infer_protein(mdata, method="engine")
+
+
 def test_infer_protein_on_the_tutorial_report_keeps_the_parsimony_types_and_the_engine_groups():
     import msmu as mm
 

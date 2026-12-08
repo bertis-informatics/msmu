@@ -68,13 +68,19 @@ Although different search tools return result files with heterogenous formats, t
 | [`read_maxquant`](../reference/read_maxquant.md) | `evidence.txt` | `label="tmt"` or `"label_free"`, `acquisition="dda"`; quantification is in the file | TMT: `psm`; LFQ: `psm`, `peptide` |
 | [`read_fragpipe`](../reference/read_fragpipe.md) | `psm.tsv` | `label="tmt"` or `"label_free"`, `acquisition="dda"`; LFQ quantification uses `combined_modified_peptide.tsv` | TMT: `psm`; LFQ with quantification: `psm`, `peptide` |
 | [`read_delpi`](../reference/read_delpi.md) | DELPI output table | Quantification is in the table | `psm` |
-| [`read_search_result`](../reference/read_search_result.md) (experimental) | Any long table a rule document describes: Sage `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi `pmsm_results.tsv` (rules shipped with msmu); DIA-NN `report.parquet`, Spectronaut report, ... (APB's rules, `pip install "msmu[apb]"`) | `software` names the writer; a PSM table is indexed by run and scan, a precursor table by run, peptide and charge; TMT channels in the table are read as such; `quantification_file` reads a separate quantity table (Sage `tmt.tsv`, `lfq.tsv`, FragPipe `combined_modified_peptide.tsv`) | `psm`; with a peptide quantity table also `peptide` |
+| [`read_search_result`](../reference/read_search_result.md) | Any long table a rule document describes: Sage `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi `pmsm_results.tsv` (rules shipped with msmu); DIA-NN `report.parquet`, Spectronaut report, ... (APB's rules) | `software` names the writer; a PSM table is indexed by run and scan, a precursor table by run, peptide and charge; TMT channels in the table are read as such; `quantification_file` reads a separate quantity table (Sage `tmt.tsv`, `lfq.tsv`, FragPipe `combined_modified_peptide.tsv`) | `psm`; with a peptide quantity table also `peptide` |
 | [`read_h5mu`](../reference/read_h5mu.md) | Saved `.h5mu` file | None | Preserves saved modalities |
 
 Supply files, not output-directory placeholders. MaxQuant/FragPipe DIA and DIA-NN
 `level="protein_group"` are not implemented. Identification-only LFQ imports do not
 supply peptide intensities: add quantification with [`io.add_quant`](../reference/io/add_quant.md) as shown in the
 [FlashLFQ section of the DDA-LFQ tutorial](../tutorials/dda-lfq.ipynb#optional-quantification-with-flashlfq) before quantitative analysis.
+
+`read_search_result` gives the same result as the engine-specific reader of each table, with one
+difference: on a MaxQuant LFQ `evidence.txt` it keeps each PSM's `Intensity` in `psm` (sparse, one
+run per PSM) and leaves the peptide table to [`to_peptide`](../reference/pp/to_peptide.md), where
+`read_maxquant(label="label_free")` sums the intensities per peptide and run into a `peptide`
+modality itself.
 
 - Inputs
     - `identification_file`: A file path to identification data

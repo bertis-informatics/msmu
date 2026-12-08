@@ -8,17 +8,20 @@ from git tags via setuptools-scm.
 
 ### Added
 
-- **`mm.read_search_result` reads any long search-result table a rule document describes
-  (experimental).** The column mapping comes from apb2's rule and apb-catalog's entries
-  (`pip install "msmu[apb]"`), or
+- **`mm.read_search_result` reads any long search-result table a rule document describes.**
+  The column mapping comes from apb2's rule and apb-catalog's entries, or
   from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
   FragPipe `psm.tsv`, DelPi); msmu reads the file itself into `psm`, a PSM table indexed by run
   and scan, a precursor table by run, peptide and charge, with the same `.var` columns whatever
   the software and `extra_columns` for the rest. `quantification_file` reads a quantity the engine
   writes separately (Sage `tmt.tsv` into the `psm` channels, Sage `lfq.tsv` and FragPipe
   `combined_modified_peptide.tsv` into a `peptide` modality); TMT channels inside the table are
-  read without it. The result equals the engine-specific readers' on the DIA-NN tutorial report,
-  the Sage samples and MaxQuant, FragPipe and DelPi tables.
+  read without it. The result equals the engine-specific readers' on DIA-NN reports, Sage TMT and
+  LFQ results, MaxQuant TMT `evidence.txt`, FragPipe `psm.tsv` and DelPi tables; a MaxQuant LFQ
+  `evidence.txt` keeps each PSM's `Intensity` in `psm`, where `read_maxquant` sums it per peptide
+  and run into a `peptide` modality. The `software` names, the rule
+  documents msmu ships and their `version` values are stable from this release; a later change
+  comes as an alias, so a recorded history replays as it was read.
 - **Readers carry the engine's own protein group as `engine_protein_group`** when the engine
   reports one next to the accessions (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`,
   FragPipe `Protein`; a rule document's `protein_assignment` column), parsed like `proteins`.
@@ -46,6 +49,8 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **apb-catalog is a dependency.** `read_search_result` reads DIA-NN, Spectronaut and the other
+  engines apb2 packages rules for without an extra; the `msmu[apb]` extra is gone.
 - **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,
   `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant` always, then
   `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,
