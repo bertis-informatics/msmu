@@ -465,7 +465,7 @@ def test_to_peptide_carries_the_engine_protein_group_the_reader_wrote():
 
 
 def test_to_peptide_keeps_the_sample_annotations_on_a_replaced_peptide_modality():
-    # DDA LFQ: read_search_result with the LFQ table creates the peptide modality up front, so to_peptide replaces it.
+    # DDA LFQ: read with the LFQ table creates the peptide modality up front, so to_peptide replaces it.
     # The rebuilt modality must carry the SDRF columns, which calls grouping by a sample annotation read
     # from the modality's own obs.
     from pathlib import Path
@@ -473,7 +473,7 @@ def test_to_peptide_keeps_the_sample_annotations_on_a_replaced_peptide_modality(
     import msmu as mm
 
     dataset = Path(__file__).resolve().parents[1] / "data" / "sage_lfq"
-    mdata = mm.read_search_result(
+    mdata = mm.read(
         str(dataset / "sage" / "results.sage.tsv"),
         software="sage",
         quantification_file=str(dataset / "sage" / "lfq.tsv"),

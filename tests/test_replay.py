@@ -174,7 +174,7 @@ def test_real_diann_url_replay_and_script_after_h5mu_reload(monkeypatch, tmp_pat
 
     monkeypatch.setattr(_sources, "urlopen", download)
     with options(hashing=True):
-        original = mm.read_search_result(url, software="diann")
+        original = mm.read(url, software="diann")
         original = mm.pp.attach_sdrf(original, sdrf_url, validate=False)
         original = mm.pp.apply_sdrf_to_obs(original)
         original = mm.pp.log2_transform(original, modality="psm")
@@ -572,13 +572,13 @@ def test_reader_history_before_extra_columns_still_replays(tmp_path):
     assert compute_hash(namespace["mdata"]) == compute_hash(original)
 
 
-def test_read_search_result_history_replays(tmp_path):
+def test_read_history_replays(tmp_path):
     identification = Path(__file__).resolve().parents[1] / "data" / "sage_lfq" / "sage" / "results.sage.tsv"
     with options(hashing=True):
-        original = mm.read_search_result(identification, "sage")
+        original = mm.read(identification, "sage")
         original = mm.pp.to_peptide(original)
     history = get_log(original)
-    assert history["events"][0]["function"] == "read_search_result"
+    assert history["events"][0]["function"] == "read"
     assert compute_hash(replay(history, verify=True)) == compute_hash(original)
     namespace = {}
     exec(mm.pv.to_script(history, verify=True), namespace)

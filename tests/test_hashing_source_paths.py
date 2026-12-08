@@ -12,7 +12,7 @@ def test_search_reader_sources_live_only_in_provenance_and_relocate(tmp_path):
     identification = Path(shutil.copy(SAGE_TMT_DIRECTORY / "results.sage.tsv", tmp_path))
     quantification = Path(shutil.copy(SAGE_TMT_DIRECTORY / "tmt.tsv", tmp_path))
     with mm.pv.options(hashing=True):
-        original = mm.read_search_result(identification, software="sage", quantification_file=quantification)
+        original = mm.read(identification, software="sage", quantification_file=quantification)
         original = mm.pp.log2_transform(original, modality="psm")
         digest = mm.pv.compute_hash(original)
         reader_event = mm.pv.get_log(original)["events"][0]
@@ -38,7 +38,7 @@ def test_search_reader_sources_live_only_in_provenance_and_relocate(tmp_path):
 
     with replacements[str(quantification)].open("ab") as stream:
         stream.write(b"\n")
-    with pytest.raises(ValueError, match="hash mismatch at read_search_result"):
+    with pytest.raises(ValueError, match="hash mismatch at read"):
         mm.pv.replay(original, sources=replacements)
-    with pytest.raises(ValueError, match="hash mismatch at read_search_result"):
+    with pytest.raises(ValueError, match="hash mismatch at read"):
         exec(mm.pv.to_script(original, sources=replacements), {})

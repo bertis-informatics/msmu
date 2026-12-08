@@ -52,7 +52,7 @@ def _check_software_is_known(software: str) -> None:
 
 
 @log_provenance(file_inputs=("identification_file", "quantification_file"))
-def read_search_result(
+def read(
     identification_file: str | Path | list,
     software: str,
     *,
@@ -171,7 +171,7 @@ def read_sage(
     extra_columns: list[str] | None = None,
 ) -> md.MuData:
     """
-    Deprecated; use [`read_search_result`][msmu.read_search_result] with `software="sage"` and the same
+    Deprecated; use [`read`][msmu.read] with `software="sage"` and the same
     `quantification_file`.
 
     Reads Sage output and returns a `MuData` object.
@@ -188,7 +188,7 @@ def read_sage(
     """
     _warn_deprecated_reader(
         "read_sage",
-        'read_search_result(identification_file, software="sage"'
+        'read(identification_file, software="sage"'
         + (", quantification_file=quantification_file)" if quantification_file is not None else ")"),
     )
     identification_files = []
@@ -256,7 +256,7 @@ def read_diann(
     level: Literal["precursor", "protein_group"] = "precursor",
 ) -> md.MuData:
     """
-    Deprecated; use [`read_search_result`][msmu.read_search_result] with `software="diann"`.
+    Deprecated; use [`read`][msmu.read] with `software="diann"`.
 
     Reads DIA-NN output and returns a `MuData` object.
 
@@ -274,7 +274,7 @@ def read_diann(
     Returns:
         A `MuData` object containing the DIA-NN data.
     """
-    _warn_deprecated_reader("read_diann", 'read_search_result(identification_file, software="diann")')
+    _warn_deprecated_reader("read_diann", 'read(identification_file, software="diann")')
     if level == "protein_group":
         raise NotImplementedError("Protein group level reading is not yet implemented.")
 
@@ -305,7 +305,7 @@ def read_maxquant(
     _quantification: bool = True,
 ) -> md.MuData:
     """
-    Deprecated; use [`read_search_result`][msmu.read_search_result] with `software="maxquant"`. It keeps a
+    Deprecated; use [`read`][msmu.read] with `software="maxquant"`. It keeps a
     label-free table's `Intensity` in `psm`; [`to_peptide`][msmu.pp.to_peptide] builds the peptide table.
 
     Reads MaxQuant output and returns a `MuData` object.
@@ -322,7 +322,7 @@ def read_maxquant(
     """
     _warn_deprecated_reader(
         "read_maxquant",
-        'read_search_result(identification_file, software="maxquant")'
+        'read(identification_file, software="maxquant")'
         + (" and mm.pp.to_peptide for the peptide table" if label == "label_free" else ""),
     )
     identification_files = []
@@ -370,7 +370,7 @@ def read_fragpipe(
     extra_columns: list[str] | None = None,
 ) -> md.MuData:
     """
-    Deprecated; use [`read_search_result`][msmu.read_search_result] with `software="fragpipe"` and the same
+    Deprecated; use [`read`][msmu.read] with `software="fragpipe"` and the same
     `quantification_file`.
 
     Reads FragPipe output and returns a `MuData` object.
@@ -388,7 +388,7 @@ def read_fragpipe(
     """
     _warn_deprecated_reader(
         "read_fragpipe",
-        'read_search_result(identification_file, software="fragpipe"'
+        'read(identification_file, software="fragpipe"'
         + (", quantification_file=quantification_file)" if quantification_file is not None else ")"),
     )
     identification_files = []
@@ -443,7 +443,7 @@ def read_fragpipe(
 @log_provenance(file_inputs=("identification_file",))
 def read_delpi(identification_file: str | Path, extra_columns: list[str] | None = None) -> md.MuData:
     """
-    Deprecated; use [`read_search_result`][msmu.read_search_result] with `software="delpi"`, which also reads
+    Deprecated; use [`read`][msmu.read] with `software="delpi"`, which also reads
     DelPi's current output (`ms2_quantity`); this reader reads the earlier table (`posterior_error`, `ms2_area`).
 
     Reads a DELPI output file and returns a `MuData` object.
@@ -455,7 +455,7 @@ def read_delpi(identification_file: str | Path, extra_columns: list[str] | None 
     Returns:
         A `MuData` object.
     """
-    _warn_deprecated_reader("read_delpi", 'read_search_result(identification_file, software="delpi")')
+    _warn_deprecated_reader("read_delpi", 'read(identification_file, software="delpi")')
     identification_files = []
     if isinstance(identification_file, list):
         identification_files = identification_file
@@ -468,7 +468,7 @@ def read_delpi(identification_file: str | Path, extra_columns: list[str] | None 
     if "ms2_quantity" in identification_df_.columns:
         raise ValueError(
             "this is DelPi's current output (it has 'ms2_quantity'); read_delpi reads the earlier table with "
-            "'posterior_error' and 'ms2_area'. Use read_search_result(identification_file, software='delpi')."
+            "'posterior_error' and 'ms2_area'. Use read(identification_file, software='delpi')."
         )
 
     reader = DelpiReader(

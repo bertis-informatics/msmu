@@ -64,11 +64,11 @@ def _write_maxquant_tmt_file(path, scan_numbers) -> None:
     ],
 )
 def test_reader_write_h5mu_round_trips(tmp_path, scan_numbers, case):
-    """read_search_result -> write_h5mu -> read_h5mu succeeds and preserves .X, var and varm."""
+    """read -> write_h5mu -> read_h5mu succeeds and preserves .X, var and varm."""
     source = tmp_path / "msms.txt"
     _write_maxquant_tmt_file(source, scan_numbers)
 
-    mdata = mm.read_search_result(str(source), software="maxquant", extra_columns=[SCAN_COLUMN])
+    mdata = mm.read(str(source), software="maxquant", extra_columns=[SCAN_COLUMN])
     assert mdata["psm"].shape == (PLEX, len(scan_numbers)), f"features lost before write ({case})"
     assert "search_result" not in mdata["psm"].varm, "the raw table is no longer kept"
 
@@ -92,7 +92,7 @@ def test_importing_msmu_opts_into_nullable_string_writes():
     assert anndata.settings.allow_write_nullable_strings is True
 
 
-@pytest.mark.parametrize("reader", ["read_maxquant", "read_search_result"])
+@pytest.mark.parametrize("reader", ["read_maxquant", "read"])
 def test_extra_columns_of_only_missing_values_write_to_h5mu(tmp_path, reader):
     """A vendor column with no value in any row (MaxQuant's ``Potential contaminant`` in a table
     without contaminants) and a true/false column with gaps must survive ``write_h5mu``."""
@@ -105,7 +105,7 @@ def test_extra_columns_of_only_missing_values_write_to_h5mu(tmp_path, reader):
     if reader == "read_maxquant":
         mdata = mm.read_maxquant(str(source), label="tmt", acquisition="dda", extra_columns=extra_columns)
     else:
-        mdata = mm.read_search_result(str(source), software="maxquant", extra_columns=extra_columns)
+        mdata = mm.read(str(source), software="maxquant", extra_columns=extra_columns)
     var = mdata["psm"].var
     assert var["Potential contaminant"].isna().all()
     assert var["Flag"].tolist()[0] is True and var["Flag"].tolist()[2] is False and pd.isna(var["Flag"].tolist()[1])

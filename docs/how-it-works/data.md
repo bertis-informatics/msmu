@@ -59,11 +59,11 @@ Although different search tools return result files with heterogenous formats, t
 - Identification data - Identified features with associated annotations
 - Quantification data - Quantitative values for features across samples
 
-[`read_search_result`](../reference/read_search_result.md) extracts the essential columns required for QC and downstream processing and migrates them into the `.var` of the `psm` modality; a rule document per search engine names the columns, so `software` is the only engine-specific argument.
+[`read`](../reference/read.md) extracts the essential columns required for QC and downstream processing and migrates them into the `.var` of the `psm` modality; a rule document per search engine names the columns, so `software` is the only engine-specific argument.
 
 | Reader | Input | Options / quantification | Created modalities |
 | --- | --- | --- | --- |
-| [`read_search_result`](../reference/read_search_result.md) | Any long table a rule document describes: Sage `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi `pmsm_results.tsv` (rules shipped with msmu); DIA-NN `report.parquet`, Spectronaut report, ... (APB's rules) | `software` names the writer; a PSM table is indexed by run and scan, a precursor table by run, peptide and charge; TMT channels in the table are read as such; `quantification_file` reads a separate quantity table (Sage `tmt.tsv`, `lfq.tsv`, FragPipe `combined_modified_peptide.tsv`) | `psm`; with a peptide quantity table also `peptide` |
+| [`read`](../reference/read.md) | Any long table a rule document describes: Sage `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi `pmsm_results.tsv` (rules shipped with msmu); DIA-NN `report.parquet`, Spectronaut report, ... (APB's rules) | `software` names the writer; a PSM table is indexed by run and scan, a precursor table by run, peptide and charge; TMT channels in the table are read as such; `quantification_file` reads a separate quantity table (Sage `tmt.tsv`, `lfq.tsv`, FragPipe `combined_modified_peptide.tsv`) | `psm`; with a peptide quantity table also `peptide` |
 | [`read_h5mu`](../reference/read_h5mu.md) | Saved `.h5mu` file | None | Preserves saved modalities |
 
 Supply files, not output-directory placeholders. Identification-only LFQ imports do not
@@ -72,21 +72,21 @@ supply peptide intensities: add quantification with [`io.add_quant`](../referenc
 
 The engine-specific readers `read_sage`, `read_diann`, `read_maxquant`, `read_fragpipe` and
 `read_delpi` are deprecated and go in the next breaking release; each warns with its replacement.
-`read_search_result` gives the same result as each of them, with one difference: on a MaxQuant LFQ
+`read` gives the same result as each of them, with one difference: on a MaxQuant LFQ
 `evidence.txt` it keeps each PSM's `Intensity` in `psm` (sparse, one run per PSM) and leaves the
 peptide table to [`to_peptide`](../reference/pp/to_peptide.md), where `read_maxquant(label="label_free")`
 sums the intensities per peptide and run into a `peptide` modality itself.
 
-| Deprecated call | `read_search_result` |
+| Deprecated call | `read` |
 | --- | --- |
-| `read_sage(f, label="tmt", quantification_file=q)` | `read_search_result(f, software="sage", quantification_file=q)` |
-| `read_sage(f, label="label_free", quantification_file=q)` | `read_search_result(f, software="sage", quantification_file=q)`; omit `q` for identification only |
-| `read_diann(f)` | `read_search_result(f, software="diann")` |
-| `read_maxquant(f, label="tmt", acquisition="dda")` | `read_search_result(f, software="maxquant")` |
-| `read_maxquant(f, label="label_free", acquisition="dda")` | `read_search_result(f, software="maxquant")`, then `to_peptide` for the peptide table |
-| `read_fragpipe(f, label="tmt", acquisition="dda")` | `read_search_result(f, software="fragpipe")` |
-| `read_fragpipe(f, label="label_free", acquisition="dda", quantification_file=q)` | `read_search_result(f, software="fragpipe", quantification_file=q)` |
-| `read_delpi(f)` | `read_search_result(f, software="delpi")`, which also reads DelPi's current output |
+| `read_sage(f, label="tmt", quantification_file=q)` | `read(f, software="sage", quantification_file=q)` |
+| `read_sage(f, label="label_free", quantification_file=q)` | `read(f, software="sage", quantification_file=q)`; omit `q` for identification only |
+| `read_diann(f)` | `read(f, software="diann")` |
+| `read_maxquant(f, label="tmt", acquisition="dda")` | `read(f, software="maxquant")` |
+| `read_maxquant(f, label="label_free", acquisition="dda")` | `read(f, software="maxquant")`, then `to_peptide` for the peptide table |
+| `read_fragpipe(f, label="tmt", acquisition="dda")` | `read(f, software="fragpipe")` |
+| `read_fragpipe(f, label="label_free", acquisition="dda", quantification_file=q)` | `read(f, software="fragpipe", quantification_file=q)` |
+| `read_delpi(f)` | `read(f, software="delpi")`, which also reads DelPi's current output |
 
 - Inputs
     - `identification_file`: A file path to identification data
@@ -115,23 +115,23 @@ sums the intensities per peptide and run into a `peptide` modality itself.
 - The raw search table is not kept; `extra_columns` carries the vendor columns you need.
 
 ```python
-mdata = mm.read_search_result(
+mdata = mm.read(
     "path/to/results.sage.tsv",
     software="sage",
     quantification_file="path/to/tmt.tsv",  # or lfq.tsv; omit for identification only
 )
 
-mdata = mm.read_search_result("path/to/report.parquet", software="diann")
+mdata = mm.read("path/to/report.parquet", software="diann")
 
-mdata = mm.read_search_result("path/to/evidence.txt", software="maxquant")  # TMT channels or LFQ Intensity in psm
+mdata = mm.read("path/to/evidence.txt", software="maxquant")  # TMT channels or LFQ Intensity in psm
 
-mdata = mm.read_search_result(
+mdata = mm.read(
     "path/to/psm.tsv",
     software="fragpipe",
     quantification_file="path/to/combined_modified_peptide.tsv",  # LFQ; omit for TMT
 )
 
-mdata = mm.read_search_result("path/to/pmsm_results.tsv", software="delpi")
+mdata = mm.read("path/to/pmsm_results.tsv", software="delpi")
 ```
 
 ## The quantification matrix
@@ -165,7 +165,7 @@ matrix **block diagonal** with `C x m_k` blocks and `1/n_set` of it measurable.
 
 **DIA.** The feature id carries the run (`.var.index` is `run.precursor`), so a feature has **exactly one
 measurable cell** — the degenerate case where every block is a single row, with `1/n_run`
-measurable. Each report row maps to one cell, so [`read_search_result()`](../reference/read_search_result.md) writes them straight into the
+measurable. Each report row maps to one cell, so [`read()`](../reference/read.md) writes them straight into the
 sparse store and no wide table is built.
 
 Both grouped forms keep only the observed cells, in a `scipy` sparse `.X`.
@@ -182,7 +182,7 @@ Summarization removes the grouping — a peptide is one feature across every run
 cells are all measurable — and peptide- and protein-level modalities are dense again:
 
 ```python
-mdata = mm.read_search_result("path/to/report.parquet", software="diann")
+mdata = mm.read("path/to/report.parquet", software="diann")
 mdata["psm"].X          # <6x5038 sparse matrix ...>, 5,037 stored cells (16.7%)
 
 mdata = mm.pp.to_peptide(mdata)

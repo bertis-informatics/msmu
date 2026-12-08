@@ -148,43 +148,43 @@ def _files_blamed_for_the_reader_deprecation(recorded) -> list[str]:
             lambda: rr.read_sage("id.tsv", label="tmt", quantification_file="quant.tsv"),
             "SearchResultDataFrameConverter",
             "TmtSageReader",
-            'read_search_result(identification_file, software="sage", quantification_file=quantification_file)',
+            'read(identification_file, software="sage", quantification_file=quantification_file)',
         ),
         (
             lambda: rr.read_sage("id.tsv", label="label_free"),
             "SearchResultDataFrameConverter",
             "LfqSageReader",
-            'read_search_result(identification_file, software="sage")',
+            'read(identification_file, software="sage")',
         ),
         (
             lambda: rr.read_diann("id.parquet"),
             "SearchResultDataFrameConverter",
             "DiannReader",
-            'read_search_result(identification_file, software="diann")',
+            'read(identification_file, software="diann")',
         ),
         (
             lambda: rr.read_maxquant("evidence.txt", label="tmt", acquisition="dda"),
             "MaxQuantDataFrameConverter",
             "MaxTmtReader",
-            'read_search_result(identification_file, software="maxquant")',
+            'read(identification_file, software="maxquant")',
         ),
         (
             lambda: rr.read_maxquant("evidence.txt", label="label_free", acquisition="dda"),
             "MaxQuantDataFrameConverter",
             "MaxLfqReader",
-            'read_search_result(identification_file, software="maxquant") and mm.pp.to_peptide for the peptide table',
+            'read(identification_file, software="maxquant") and mm.pp.to_peptide for the peptide table',
         ),
         (
             lambda: rr.read_fragpipe("psm.tsv", label="label_free", acquisition="dda", quantification_file="cmp.tsv"),
             "SearchResultDataFrameConverter",
             "LfqFragPipeReader",
-            'read_search_result(identification_file, software="fragpipe", quantification_file=quantification_file)',
+            'read(identification_file, software="fragpipe", quantification_file=quantification_file)',
         ),
         (
             lambda: rr.read_delpi("pmsm_results.tsv"),
             "SearchResultDataFrameConverter",
             "DelpiReader",
-            'read_search_result(identification_file, software="delpi")',
+            'read(identification_file, software="delpi")',
         ),
     ],
     ids=["sage_tmt", "sage_lfq", "diann", "maxquant_tmt", "maxquant_lfq", "fragpipe_lfq", "delpi"],
@@ -207,6 +207,6 @@ def test_engine_specific_readers_warn_that_they_are_deprecated_at_the_callers_li
     assert _files_blamed_for_the_reader_deprecation(recorded) == [__file__]
 
 
-def test_read_delpi_refuses_delpi_s_current_output_and_names_read_search_result():
-    with pytest.raises(ValueError, match=r"current output.*ms2_quantity.*read_search_result\(.*software='delpi'\)"):
+def test_read_delpi_refuses_delpi_s_current_output_and_names_read():
+    with pytest.raises(ValueError, match=r"current output.*ms2_quantity.*read\(.*software='delpi'\)"):
         rr.read_delpi(DELPI_CURRENT_RESULTS)

@@ -200,9 +200,9 @@ def test_local_curation_declines_what_the_document_does_not_fit():
     assert local_curation("sage", _sage_header(), version="0.14.7") is not None
 
 
-def test_read_search_result_equals_read_sage_on_the_sample():
+def test_read_equals_read_sage_on_the_sample():
     reference = mm.read_sage(str(SAGE_RESULTS), label="label_free")["psm"]
-    curated = mm.read_search_result(str(SAGE_RESULTS), software="sage")["psm"]
+    curated = mm.read(str(SAGE_RESULTS), software="sage")["psm"]
 
     assert list(curated.var_names) == list(reference.var_names)
     assert list(curated.obs_names) == list(reference.obs_names)
@@ -229,7 +229,7 @@ def test_a_sage_row_without_a_scan_number_is_refused(tmp_path):
     table.write_csv(path, separator="\t")
 
     with pytest.raises(ValueError, match="1 rows have no 'scannr'"):
-        mm.read_search_result(str(path), software="sage")
+        mm.read(str(path), software="sage")
 
 
 def test_a_header_only_table_is_refused_naming_the_file(tmp_path):
@@ -237,7 +237,7 @@ def test_a_header_only_table_is_refused_naming_the_file(tmp_path):
     pl.read_csv(SAGE_RESULTS, separator="\t", n_rows=0).write_csv(path, separator="\t")
 
     with pytest.raises(ValueError, match=r"no rows, only a header.*results\.sage\.tsv"):
-        mm.read_search_result(str(path), software="sage")
+        mm.read(str(path), software="sage")
 
 
 # --- the quantity table next to the identification: Sage's tmt.tsv -----------------------------------
@@ -263,9 +263,9 @@ def test_the_two_sage_tables_do_not_accept_each_other():
     assert local_curation("sage", _header(SAGE_TMT_QUANTITY)) is None  # tmt.tsv is not an identification table
 
 
-def test_read_search_result_equals_read_sage_tmt_on_the_sample():
+def test_read_equals_read_sage_tmt_on_the_sample():
     reference = mm.read_sage(str(SAGE_TMT_RESULTS), label="tmt", quantification_file=str(SAGE_TMT_QUANTITY))["psm"]
-    curated_mdata = mm.read_search_result(
+    curated_mdata = mm.read(
         str(SAGE_TMT_RESULTS), software="sage", quantification_file=str(SAGE_TMT_QUANTITY)
     )
     curated = curated_mdata["psm"]
@@ -286,17 +286,17 @@ def test_read_search_result_equals_read_sage_tmt_on_the_sample():
     assert quantity_record["feature_key"] == {"filename": "filename", "scan_num": "scannr"}
 
 
-def test_read_search_result_refuses_repeated_scans_next_to_a_scan_level_quantity_table(tmp_path):
+def test_read_refuses_repeated_scans_next_to_a_scan_level_quantity_table(tmp_path):
     results = pl.read_csv(SAGE_TMT_RESULTS, separator="\t", n_rows=20, infer_schema_length=0)
     second_rank = results.head(1).with_columns(pl.lit("2").alias("rank"), pl.lit("0").alias("psm_id"))
     repeated = tmp_path / "results.sage.tsv"
     pl.concat([results, second_rank]).write_csv(repeated, separator="\t")
 
     with pytest.raises(ValueError, match="2 rows repeat a run's scan.*one row per scan.*report_psms"):
-        mm.read_search_result(str(repeated), software="sage", quantification_file=str(SAGE_TMT_QUANTITY))
+        mm.read(str(repeated), software="sage", quantification_file=str(SAGE_TMT_QUANTITY))
 
     # Without the scan-level quantity table both PSMs of the scan are kept under a numbered index.
-    psm = mm.read_search_result(str(repeated), software="sage")["psm"]
+    psm = mm.read(str(repeated), software="sage")["psm"]
     repeated_scan_index = psm.var.index[psm.var["scan_num"].duplicated(keep=False)]
     assert psm.n_vars == 21
     assert sorted(name[-2:] for name in repeated_scan_index) == [".1", ".2"]
@@ -353,10 +353,10 @@ def _dense(X) -> np.ndarray:
     return np.asarray(X.todense() if hasattr(X, "todense") else X, dtype=float)
 
 
-def test_read_search_result_equals_read_maxquant_lfq(tmp_path):
+def test_read_equals_read_maxquant_lfq(tmp_path):
     path = _maxquant_evidence(tmp_path / "evidence.txt")
     reference = mm.read_maxquant(str(path), label="label_free", acquisition="dda")
-    curated = mm.read_search_result(str(path), software="maxquant")
+    curated = mm.read(str(path), software="maxquant")
     reference_psm, curated_psm = reference["psm"], curated["psm"]
 
     # The second peptide of a chimeric spectrum is left out, as read_maxquant leaves it out.
@@ -385,10 +385,10 @@ def test_read_search_result_equals_read_maxquant_lfq(tmp_path):
     assert np.allclose(np.nan_to_num(ours[theirs.columns].to_numpy()), np.nan_to_num(theirs.to_numpy()))
 
 
-def test_read_search_result_equals_read_maxquant_tmt(tmp_path):
+def test_read_equals_read_maxquant_tmt(tmp_path):
     path = _maxquant_evidence(tmp_path / "evidence.txt", channels=6)
     reference = mm.read_maxquant(str(path), label="tmt", acquisition="dda")["psm"]
-    curated = mm.read_search_result(str(path), software="maxquant")["psm"]
+    curated = mm.read(str(path), software="maxquant")["psm"]
 
     assert list(curated.obs_names) == list(reference.obs_names) == ["TMT126", "TMT127", "TMT128", "TMT129", "TMT130", "TMT131"]
     assert curated.uns["label"] == "tmt"
@@ -404,10 +404,10 @@ def test_read_search_result_equals_read_maxquant_tmt(tmp_path):
 # --- FragPipe: the shipped psm.tsv documents against read_fragpipe -------------------------------------
 
 
-def test_read_search_result_equals_read_fragpipe_tmt(tmp_path):
+def test_read_equals_read_fragpipe_tmt(tmp_path):
     path = _fragpipe_psm(tmp_path / "psm.tsv", channels=("126", "127N", "128C"))
     reference = mm.read_fragpipe(str(path), label="tmt", acquisition="dda")["psm"]
-    curated = mm.read_search_result(str(path), software="fragpipe")["psm"]
+    curated = mm.read(str(path), software="fragpipe")["psm"]
 
     assert list(curated.obs_names) == list(reference.obs_names) == ["TMT126", "TMT127N", "TMT128C"]
     assert list(curated.var_names) == list(reference.var_names)  # run.scan on both sides, from the spectrum id
@@ -421,7 +421,7 @@ def test_read_search_result_equals_read_fragpipe_tmt(tmp_path):
     assert np.allclose(_dense(curated.X), _dense(reference.X), equal_nan=True)
     assert curated.uns["label"] == "tmt"
 
-def test_read_search_result_marks_a_fragpipe_decoy_among_the_mapped_proteins(tmp_path):
+def test_read_marks_a_fragpipe_decoy_among_the_mapped_proteins(tmp_path):
     """The shipped rule marks the decoy tag on ``Protein`` + ``Mapped Proteins`` joined, as read_fragpipe does."""
     path = _fragpipe_psm(tmp_path / "psm.tsv", channels=("126", "127N", "128C"))
     table = pd.read_csv(path, sep="\t")
@@ -434,18 +434,18 @@ def test_read_search_result_marks_a_fragpipe_decoy_among_the_mapped_proteins(tmp
     )
 
     reference = mm.read_fragpipe(str(path), label="tmt", acquisition="dda")["psm"]
-    curated = mm.read_search_result(str(path), software="fragpipe")["psm"]
+    curated = mm.read(str(path), software="fragpipe")["psm"]
     assert curated.var["decoy"].tolist() == reference.var["decoy"].tolist() == [0, 0, 0, 1, 0, 0]
     assert curated.var["proteins"].tolist() == reference.var["proteins"].tolist()
     assert curated.uns["curation"]["columns"]["decoy"] == "Protein"
     assert curated.uns["curation"]["combined"]["decoy"] == {"how": "join", "columns": ["Protein", "Mapped Proteins"]}
 
 
-def test_read_search_result_equals_read_fragpipe_lfq(tmp_path):
+def test_read_equals_read_fragpipe_lfq(tmp_path):
     psm = _fragpipe_psm(tmp_path / "psm.tsv")
     quantity = _fragpipe_combined_modified_peptide(tmp_path / "combined_modified_peptide.tsv")
     reference = mm.read_fragpipe(str(psm), label="label_free", acquisition="dda", quantification_file=str(quantity))
-    curated = mm.read_search_result(str(psm), software="fragpipe", quantification_file=str(quantity))
+    curated = mm.read(str(psm), software="fragpipe", quantification_file=str(quantity))
 
     assert list(curated.mod) == list(reference.mod) == ["psm", "peptide"]
     for modality in ("psm", "peptide"):
@@ -507,10 +507,10 @@ def _delpi_table(path: Path) -> Path:
     return path
 
 
-def test_read_search_result_equals_read_delpi(tmp_path):
+def test_read_equals_read_delpi(tmp_path):
     path = _delpi_table(tmp_path / "delpi.tsv")
     reference = mm.read_delpi(str(path))["psm"]
-    curated = mm.read_search_result(str(path), software="delpi")["psm"]
+    curated = mm.read(str(path), software="delpi")["psm"]
 
     assert curated.uns["curation"]["rule"] == "delpi/v1.json"
     # The cleavage markers are removed as read_delpi removes them; the modification stays.
@@ -533,12 +533,12 @@ def _without_delpi_markers(sequences: pl.Series) -> list[str]:
     return sequences.str.replace(r"^[_<]", "").str.replace(r"[.>]$", "").to_list()
 
 
-def test_read_search_result_reads_the_current_delpi_output():
+def test_read_reads_the_current_delpi_output():
     """``pmsm_results.tsv``: the quantity is ``ms2_quantity``, the retention time ``observed_rt`` in
     seconds, the engine's group ``protein_group``, the decoy flag true/false, and the sequences are
     written between cleavage markers, which the earlier reader removed too."""
     raw = pl.read_csv(DELPI_RESULTS, separator="\t")
-    mdata = mm.read_search_result(str(DELPI_RESULTS), software="delpi", extra_columns=["master_protein"])
+    mdata = mm.read(str(DELPI_RESULTS), software="delpi", extra_columns=["master_protein"])
     psm = mdata["psm"]
 
     assert psm.uns["curation"]["rule"] == "delpi/rules.json"
@@ -582,7 +582,7 @@ def test_a_delpi_decoy_is_marked_from_its_true_false_flag(tmp_path):
         pl.when(pl.int_range(pl.len()) < 2).then(pl.lit(True)).otherwise(pl.col("is_decoy")).alias("is_decoy")
     ).write_csv(path, separator="\t")
 
-    psm = mm.read_search_result(str(path), software="delpi")["psm"]
+    psm = mm.read(str(path), software="delpi")["psm"]
 
     assert psm.var["decoy"].tolist()[:3] == [1, 1, 0]
     assert all(protein.startswith("decoy_") for protein in psm.var["proteins"].tolist()[:2])
@@ -604,7 +604,7 @@ def test_the_delpi_documents_are_told_apart_by_the_quantity_column_each_requires
     }
     assert shipped_documents_misfit("delpi", current.columns) == {}  # one document fits
     with pytest.raises(ValueError, match=r"none of msmu's rule documents for 'delpi' fits this table.*ms2_quantity.*ms2_area"):
-        mm.read_search_result(str(neither), software="delpi")
+        mm.read(str(neither), software="delpi")
 
 
 def test_a_rule_whose_quantity_column_the_table_lacks_says_so(caplog):
@@ -645,9 +645,9 @@ def test_engine_readers_write_the_shared_vocabulary_in_its_order():
     assert "semi_enzymatic" not in psm.var.columns  # Sage's own column is an extra now
 
 
-def test_engine_readers_carry_extra_columns_like_read_search_result():
+def test_engine_readers_carry_extra_columns_like_read():
     old = mm.read_sage(str(SAGE_RESULTS), label="label_free", extra_columns=["semi_enzymatic", "rank"])["psm"]
-    new = mm.read_search_result(str(SAGE_RESULTS), software="sage", extra_columns=["semi_enzymatic", "rank"])["psm"]
+    new = mm.read(str(SAGE_RESULTS), software="sage", extra_columns=["semi_enzymatic", "rank"])["psm"]
 
     assert list(old.var.columns)[-2:] == ["semi_enzymatic", "rank"]
     assert list(old.var.columns) == list(new.var.columns)
@@ -655,24 +655,24 @@ def test_engine_readers_carry_extra_columns_like_read_search_result():
     assert "search_result" not in old.varm
 
 
-def test_read_search_result_extra_columns_refuse_the_decoy_name_a_shared_name_and_a_bare_string(tmp_path):
+def test_read_extra_columns_refuse_the_decoy_name_a_shared_name_and_a_bare_string(tmp_path):
     table = pl.read_csv(SAGE_RESULTS, separator="\t", infer_schema_length=0)
     table = table.with_columns(pl.lit("0").alias("decoy"), pl.col("rt").alias("a/b"), pl.col("rt").alias("a_b"))
     path = tmp_path / "results.sage.tsv"
     table.write_csv(path, separator="\t")
 
     with pytest.raises(ValueError, match="'decoy' is a name the reader already writes"):
-        mm.read_search_result(str(path), software="sage", extra_columns=["decoy"])
+        mm.read(str(path), software="sage", extra_columns=["decoy"])
     with pytest.raises(ValueError, match="'a/b' and 'a_b' would both be carried as 'a_b'"):
-        mm.read_search_result(str(path), software="sage", extra_columns=["a/b", "a_b"])
+        mm.read(str(path), software="sage", extra_columns=["a/b", "a_b"])
     with pytest.raises(TypeError, match="list of column names"):
-        mm.read_search_result(str(path), software="sage", extra_columns="rank")
+        mm.read(str(path), software="sage", extra_columns="rank")
 
 
-def test_read_search_result_refuses_a_quantification_file_for_channels_inside_the_table(tmp_path):
+def test_read_refuses_a_quantification_file_for_channels_inside_the_table(tmp_path):
     path = _maxquant_evidence(tmp_path / "evidence.txt", channels=6)
     with pytest.raises(ValueError, match="leave quantification_file out"):
-        mm.read_search_result(str(path), software="maxquant", quantification_file=str(path))
+        mm.read(str(path), software="maxquant", quantification_file=str(path))
 
 
 def test_local_curation_says_why_a_shipped_rule_declines(caplog):

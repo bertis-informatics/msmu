@@ -43,7 +43,7 @@ def _diann_peptides_with_inferred_proteins(mdata):
 
 
 def test_diann_keeps_its_decoys_as_quantified_var_rows():
-    psm = mm.read_search_result(str(DIANN_REPORT), software="diann")["psm"]
+    psm = mm.read(str(DIANN_REPORT), software="diann")["psm"]
 
     assert pd.api.types.is_integer_dtype(psm.var["decoy"])
     assert set(psm.var["decoy"]) == {0, 1}
@@ -55,7 +55,7 @@ def test_diann_keeps_its_decoys_as_quantified_var_rows():
 
 
 def test_diann_decoys_take_the_decoy_prefix_although_the_engine_does_not_tag_them():
-    mdata = mm.read_search_result(str(DIANN_REPORT), software="diann")
+    mdata = mm.read(str(DIANN_REPORT), software="diann")
 
     target_var, decoy_var = _split_targets_and_decoys(mdata["psm"].var)
     decoy_accessions = _accessions(decoy_var["proteins"])
@@ -67,8 +67,8 @@ def test_diann_decoys_take_the_decoy_prefix_although_the_engine_does_not_tag_the
 
 
 def test_diann_decoys_do_not_change_the_target_protein_groups():
-    mdata = _diann_peptides_with_inferred_proteins(mm.read_search_result(str(DIANN_REPORT), software="diann"))
-    target_only = mm.read_search_result(str(DIANN_REPORT), software="diann")
+    mdata = _diann_peptides_with_inferred_proteins(mm.read(str(DIANN_REPORT), software="diann"))
+    target_only = mm.read(str(DIANN_REPORT), software="diann")
     target_only = mm.pp.filter(target_only, modality="psm", on="var", column="decoy", keep="eq", value=0)
     target_only = _diann_peptides_with_inferred_proteins(target_only)
 
@@ -81,7 +81,7 @@ def test_diann_decoys_do_not_change_the_target_protein_groups():
 
 
 def test_sage_decoys_take_the_decoy_prefix_in_place_of_the_engine_tag():
-    mdata = mm.read_search_result(
+    mdata = mm.read(
         str(SAGE_LFQ_DIRECTORY / "results.sage.tsv"),
         software="sage",
         quantification_file=str(SAGE_LFQ_DIRECTORY / "lfq.tsv"),
