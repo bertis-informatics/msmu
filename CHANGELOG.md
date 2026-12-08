@@ -92,6 +92,13 @@ from git tags via setuptools-scm.
   they are, and the calls that add or replace a modality rebuild it themselves. Large DIA
   pipelines run much faster.
 
+### Deprecated
+
+- **The engine-specific readers `read_sage`, `read_diann`, `read_maxquant`, `read_fragpipe` and
+  `read_delpi`** warn and will be removed in the next breaking release; `read_search_result` reads
+  the same tables, and the warning names the call. `read_delpi` refuses DelPi's current output
+  (`ms2_quantity`) and points to `read_search_result(software="delpi")`.
+
 ### Removed
 
 - **The `mm.dt` decoy-table paths.** `dt.assign(on="decoy")` and the `"<modality>.decoy"` path of
