@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from mudata import MuData
 
 from msmu._read_write import _reader_registry as rr
@@ -129,3 +130,83 @@ def test_read_fragpipe_logs_first_command(monkeypatch):
     monkeypatch.setattr(rr, "TmtFragPipeReader", _DummyReader)
     out = rr.read_fragpipe("id.tsv", label="tmt", acquisition="dda")
     _assert_cmd(out, "read_fragpipe")
+
+
+# --- the engine-specific readers are deprecated ---------------------------------------------------
+
+DELPI_CURRENT_RESULTS = Path(__file__).resolve().parents[1] / "data" / "delpi" / "pmsm_results.tsv"
+
+
+def _files_blamed_for_the_reader_deprecation(recorded) -> list[str]:
+    return [warning.filename for warning in recorded if "is deprecated" in str(warning.message)]
+
+
+@pytest.mark.parametrize(
+    ("call", "converter", "reader_name", "expected_replacement"),
+    [
+        (
+            lambda: rr.read_sage("id.tsv", label="tmt", quantification_file="quant.tsv"),
+            "SearchResultDataFrameConverter",
+            "TmtSageReader",
+            'read(identification_file, software="sage", quantification_file=quantification_file)',
+        ),
+        (
+            lambda: rr.read_sage("id.tsv", label="label_free"),
+            "SearchResultDataFrameConverter",
+            "LfqSageReader",
+            'read(identification_file, software="sage")',
+        ),
+        (
+            lambda: rr.read_diann("id.parquet"),
+            "SearchResultDataFrameConverter",
+            "DiannReader",
+            'read(identification_file, software="diann")',
+        ),
+        (
+            lambda: rr.read_maxquant("evidence.txt", label="tmt", acquisition="dda"),
+            "MaxQuantDataFrameConverter",
+            "MaxTmtReader",
+            'read(identification_file, software="maxquant")',
+        ),
+        (
+            lambda: rr.read_maxquant("evidence.txt", label="label_free", acquisition="dda"),
+            "MaxQuantDataFrameConverter",
+            "MaxLfqReader",
+            'read(identification_file, software="maxquant") and mm.pp.to_peptide for the peptide table',
+        ),
+        (
+            lambda: rr.read_fragpipe("psm.tsv", label="label_free", acquisition="dda", quantification_file="cmp.tsv"),
+            "SearchResultDataFrameConverter",
+            "LfqFragPipeReader",
+            'read(identification_file, software="fragpipe", quantification_file=quantification_file)',
+        ),
+        (
+            lambda: rr.read_delpi("pmsm_results.tsv"),
+            "SearchResultDataFrameConverter",
+            "DelpiReader",
+            'read(identification_file, software="delpi")',
+        ),
+    ],
+    ids=["sage_tmt", "sage_lfq", "diann", "maxquant_tmt", "maxquant_lfq", "fragpipe_lfq", "delpi"],
+)
+def test_engine_specific_readers_warn_that_they_are_deprecated_at_the_callers_line(
+    monkeypatch, call, converter, reader_name, expected_replacement
+):
+    monkeypatch.setattr(getattr(rr, converter), "convert", _dummy_convert)
+    monkeypatch.setattr(rr, reader_name, _DummyReader)
+
+    with pytest.warns(DeprecationWarning, match="will be removed in the next breaking release") as recorded:
+        out = call()
+
+    assert isinstance(out, MuData)
+    messages = [str(warning.message) for warning in recorded if "is deprecated" in str(warning.message)]
+    assert len(messages) == 1
+    assert messages[0].endswith(f"use {expected_replacement} instead.")
+    # Python shows a DeprecationWarning by default only when it points at the caller's own code, so it
+    # must not be attributed to the provenance wrapper around the reader.
+    assert _files_blamed_for_the_reader_deprecation(recorded) == [__file__]
+
+
+def test_read_delpi_refuses_delpi_s_current_output_and_names_read():
+    with pytest.raises(ValueError, match=r"current output.*ms2_quantity.*read\(.*software='delpi'\)"):
+        rr.read_delpi(DELPI_CURRENT_RESULTS)

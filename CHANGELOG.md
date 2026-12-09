@@ -8,7 +8,7 @@ from git tags via setuptools-scm.
 
 ### Added
 
-- **`mm.read_search_result` reads any long search-result table a rule document describes.**
+- **`mm.read` reads any long search-result table a rule document describes.**
   The column mapping comes from apb2's rule and apb-catalog's entries, or
   from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
   FragPipe `psm.tsv`, DelPi); msmu reads the file itself into `psm`, a PSM table indexed by run
@@ -49,7 +49,7 @@ from git tags via setuptools-scm.
 
 ### Changed
 
-- **apb-catalog is a dependency.** `read_search_result` reads DIA-NN, Spectronaut and the other
+- **apb-catalog is a dependency.** `read` reads DIA-NN, Spectronaut and the other
   engines apb2 packages rules for without an extra; the `msmu[apb]` extra is gone.
 - **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,
   `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant` always, then
@@ -92,6 +92,13 @@ from git tags via setuptools-scm.
   they are, and the calls that add or replace a modality rebuild it themselves. Large DIA
   pipelines run much faster.
 
+### Deprecated
+
+- **The engine-specific readers `read_sage`, `read_diann`, `read_maxquant`, `read_fragpipe` and
+  `read_delpi`** warn and will be removed in the next breaking release; `read` reads
+  the same tables, and the warning names the call. `read_delpi` refuses DelPi's current output
+  (`ms2_quantity`) and points to `read(software="delpi")`.
+
 ### Removed
 
 - **The `mm.dt` decoy-table paths.** `dt.assign(on="decoy")` and the `"<modality>.decoy"` path of
@@ -108,16 +115,16 @@ from git tags via setuptools-scm.
 - **`read_diann` reads an empty `Protein.Ids` cell and names a run read from two files.** The empty
   cell raised from the accession parser; the repeated run raised a pandas indexing error and now a
   `ValueError` with the run and the files.
-- **`read_search_result(software="delpi")` reads the current DelPi output.** The quantity comes
+- **`read(software="delpi")` reads the current DelPi output.** The quantity comes
   from `ms2_quantity`, the retention time from `observed_rt`, the engine's protein group from
   `protein_group`, and the peptide is written without DelPi's cleavage markers (`_`, `<`, `.`,
   `>`; `to_ptm` could not parse a `<`); the earlier output (`ms2_area`) is read as before. A
   table with neither quantity column is refused, naming them.
-- **A rule whose quantity column the table lacks says so.** `read_search_result` read no
-  quantity and said nothing; it now warns with the column name.
-- **A history that starts with `read_search_result` replays.** `replay` refused it as not
+- **A rule whose quantity column the table lacks says so.** `read` left the
+  quantity empty and said nothing; it now warns with the column name.
+- **A history that starts with `read` replays.** `replay` refused it as not
   starting with a file reader.
-- **`read_search_result` records the acquisition of a DIA-NN 1.8/1.9 report.** The rule
+- **`read` records the acquisition of a DIA-NN 1.8/1.9 report.** The rule
   document leaves it `unknown`, so `uns["acquisition"]` was `None` where `read_diann` writes
   `dia`; the catalog's category now decides.
 - **`apply_sdrf_to_obs(set_index=...)` keeps the other `mdata.obs` columns.** Columns attached

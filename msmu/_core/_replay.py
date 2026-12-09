@@ -174,7 +174,7 @@ def _plan(history, sources, verify, *, check_files=True):
         parents = event["parents"]
         if not parents:
             if mudata_inputs or func.__name__ not in (
-                "read_search_result", "read_sage", "read_diann", "read_maxquant", "read_fragpipe", "read_delpi",
+                "read", "read_sage", "read_diann", "read_maxquant", "read_fragpipe", "read_delpi",
                 "read_h5mu",
             ):
                 raise ValueError("Replay must start with a file reader; the original input is not stored in the log")

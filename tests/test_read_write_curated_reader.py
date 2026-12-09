@@ -704,11 +704,11 @@ def _assert_same_values(left: pd.Series, right: pd.Series, column: str) -> None:
         assert (left.astype(str).to_numpy() == right.astype(str).to_numpy()).all(), column
 
 
-def test_read_search_result_equals_read_diann_on_the_tutorial_report(tmp_path):
+def test_read_equals_read_diann_on_the_tutorial_report(tmp_path):
     import msmu as mm
 
     reference = mm.read_diann(str(DIANN_REPORT))["psm"]
-    curated_mdata = mm.read_search_result(str(DIANN_REPORT), software="diann")
+    curated_mdata = mm.read(str(DIANN_REPORT), software="diann")
     curated = curated_mdata["psm"]
 
     assert list(curated.var_names) == list(reference.var_names)
@@ -745,10 +745,10 @@ def test_read_search_result_equals_read_diann_on_the_tutorial_report(tmp_path):
     assert reloaded["psm"].uns["curation"]["columns"]["filename"] == "Run"
 
 
-def test_read_search_result_carries_extra_columns_into_var():
+def test_read_carries_extra_columns_into_var():
     import msmu as mm
 
-    curated = mm.read_search_result(str(DIANN_REPORT), software="diann", extra_columns=["Precursor.Mz", "Proteotypic"])[
+    curated = mm.read(str(DIANN_REPORT), software="diann", extra_columns=["Precursor.Mz", "Proteotypic"])[
         "psm"
     ]
 
@@ -762,27 +762,27 @@ def test_read_search_result_carries_extra_columns_into_var():
     assert curated.uns["curation"]["extra_columns"] == ["Precursor.Mz", "Proteotypic"]
 
 
-def test_read_search_result_refuses_unknown_and_reserved_extra_columns():
+def test_read_refuses_unknown_and_reserved_extra_columns():
     import msmu as mm
 
     with pytest.raises(ValueError, match="not in the table header"):
-        mm.read_search_result(str(DIANN_REPORT), software="diann", extra_columns=["No.Such.Column"])
+        mm.read(str(DIANN_REPORT), software="diann", extra_columns=["No.Such.Column"])
     with pytest.raises(ValueError, match="already writes"):
-        mm.read_search_result(str(DIANN_REPORT), software="diann", extra_columns=["PEP"])
+        mm.read(str(DIANN_REPORT), software="diann", extra_columns=["PEP"])
 
 
-def test_read_search_result_refuses_an_extra_column_named_like_the_accession_columns():
+def test_read_refuses_an_extra_column_named_like_the_accession_columns():
     """DelPi's raw ``protein_group`` would be read in place of the parsed accessions by map_fasta."""
     import msmu as mm
 
     with pytest.raises(ValueError, match="'protein_group' is a name msmu reads protein accessions from"):
-        mm.read_search_result(str(DELPI_RESULTS), software="delpi", extra_columns=["protein_group"])
+        mm.read(str(DELPI_RESULTS), software="delpi", extra_columns=["protein_group"])
 
 
 # --- the registry entry point -------------------------------------------------------------------
 
 
-def test_read_search_result_logs_first_command(monkeypatch):
+def test_read_logs_first_command(monkeypatch):
     from msmu._read_write import _reader_registry as rr
 
     stub_curation = _curation()
@@ -792,8 +792,8 @@ def test_read_search_result_logs_first_command(monkeypatch):
     monkeypatch.setattr(rr, "apb_curation", lambda *args, **kwargs: stub_curation)
     monkeypatch.setattr(rr, "CuratedLongReader", _DummyReader)
 
-    out = rr.read_search_result("report.parquet", software="diann")
-    _assert_cmd(out, "read_search_result")
+    out = rr.read("report.parquet", software="diann")
+    _assert_cmd(out, "read")
 
 
 def test_an_unknown_software_is_refused_with_the_known_ones(monkeypatch):
@@ -801,15 +801,15 @@ def test_an_unknown_software_is_refused_with_the_known_ones(monkeypatch):
 
     monkeypatch.setattr(rr, "packaged_software", lambda: ["diann", "spectronaut"])
     with pytest.raises(ValueError, match=r"no rule document for 'sgae'.*msmu ships documents for \['delpi', 'fragpipe', 'maxquant', 'sage'\].*apb2 packages rules for \['diann', 'spectronaut'\]"):
-        rr.read_search_result("report.parquet", software="sgae")
+        rr.read("report.parquet", software="sgae")
 
 
-def test_read_search_result_is_exported():
+def test_read_is_exported():
     import msmu as mm
 
-    assert callable(mm.read_search_result)
-    assert "read_search_result" in mm.__all__
-    assert callable(mm.io.read_search_result)
+    assert callable(mm.read)
+    assert "read" in mm.__all__
+    assert callable(mm.io.read)
 
 
 def test_apb_quantity_curation_reads_sage_lfq_at_the_peptide_level():
@@ -828,11 +828,11 @@ def test_apb_quantity_curation_reads_sage_lfq_at_the_peptide_level():
     assert quantity.missing_at_or_below == 0.0
 
 
-def test_read_search_result_equals_read_sage_lfq_on_the_sample():
+def test_read_equals_read_sage_lfq_on_the_sample():
     import msmu as mm
 
     reference = mm.read_sage(str(SAGE_LFQ_RESULTS), label="label_free", quantification_file=str(SAGE_LFQ_QUANTITY))
-    curated = mm.read_search_result(str(SAGE_LFQ_RESULTS), software="sage", quantification_file=str(SAGE_LFQ_QUANTITY))
+    curated = mm.read(str(SAGE_LFQ_RESULTS), software="sage", quantification_file=str(SAGE_LFQ_QUANTITY))
 
     assert list(curated.mod) == ["psm", "peptide"]
     for modality in ("psm", "peptide"):

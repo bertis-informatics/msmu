@@ -2,7 +2,7 @@
 
 MaxQuant numbers ``Reporter intensity corrected`` from 1 since 1.6.3.3 and from 0 before; the
 0-based file used to get every channel shifted by one label, with the last column left under its
-own name. Both numberings must read as ``read_search_result(software="maxquant")`` does.
+own name. Both numberings must read as ``read(software="maxquant")`` does.
 """
 
 from pathlib import Path
@@ -63,11 +63,11 @@ def test_reporter_columns_are_named_by_their_number_order(tmp_path, first_report
     assert _expected_channel_values(psm) == {label: 1000.0 * (k + 1) for k, label in enumerate(TMT6_LABELS)}
 
 
-def test_read_maxquant_equals_read_search_result_on_a_0_based_file(tmp_path):
+def test_read_maxquant_equals_read_on_a_0_based_file(tmp_path):
     path = tmp_path / "evidence.txt"
     _write_evidence(path, 0)
 
-    reference = mm.read_search_result(str(path), software="maxquant")["psm"]
+    reference = mm.read(str(path), software="maxquant")["psm"]
     legacy = mm.read_maxquant(str(path), label="tmt", acquisition="dda")["psm"]
 
     assert list(legacy.obs_names) == list(reference.obs_names)

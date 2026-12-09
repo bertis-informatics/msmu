@@ -15,10 +15,18 @@ from ._maxquant import MaxTmtReader, MaxLfqReader, MaxQuantDataFrameConverter
 from ._fragpipe import TmtFragPipeReader, LfqFragPipeReader
 from ._delpi import DelpiReader
 from .._preprocessing._meta import read_sdrf as _read_sdrf
+from .._utils._deprecation import warn_deprecated
 
 from .._core._provenance import log_provenance
 
 logger = get_logger(__name__)
+
+
+def _warn_deprecated_reader(function_name: str, replacement_call: str) -> None:
+    warn_deprecated(
+        f"{function_name} is deprecated and will be removed in the next breaking release; "
+        f"use {replacement_call} instead."
+    )
 
 
 def _as_file_list(identification_file: str | Path | list) -> list:
@@ -44,7 +52,7 @@ def _check_software_is_known(software: str) -> None:
 
 
 @log_provenance(file_inputs=("identification_file", "quantification_file"))
-def read_search_result(
+def read(
     identification_file: str | Path | list,
     software: str,
     *,
@@ -163,6 +171,9 @@ def read_sage(
     extra_columns: list[str] | None = None,
 ) -> md.MuData:
     """
+    Deprecated; use [`read`][msmu.read] with `software="sage"` and the same
+    `quantification_file`.
+
     Reads Sage output and returns a `MuData` object.
 
     Parameters:
@@ -175,6 +186,11 @@ def read_sage(
     Returns:
         A `MuData` object containing the Sage data.
     """
+    _warn_deprecated_reader(
+        "read_sage",
+        'read(identification_file, software="sage"'
+        + (", quantification_file=quantification_file)" if quantification_file is not None else ")"),
+    )
     identification_files = []
     if isinstance(identification_file, list):
         identification_files = identification_file
@@ -240,6 +256,8 @@ def read_diann(
     level: Literal["precursor", "protein_group"] = "precursor",
 ) -> md.MuData:
     """
+    Deprecated; use [`read`][msmu.read] with `software="diann"`.
+
     Reads DIA-NN output and returns a `MuData` object.
 
     The block-diagonal precursor quantification is stored as a `scipy` sparse ``.X``: the precursor
@@ -256,6 +274,7 @@ def read_diann(
     Returns:
         A `MuData` object containing the DIA-NN data.
     """
+    _warn_deprecated_reader("read_diann", 'read(identification_file, software="diann")')
     if level == "protein_group":
         raise NotImplementedError("Protein group level reading is not yet implemented.")
 
@@ -286,6 +305,9 @@ def read_maxquant(
     _quantification: bool = True,
 ) -> md.MuData:
     """
+    Deprecated; use [`read`][msmu.read] with `software="maxquant"`. It keeps a
+    label-free table's `Intensity` in `psm`; [`to_peptide`][msmu.pp.to_peptide] builds the peptide table.
+
     Reads MaxQuant output and returns a `MuData` object.
 
     Parameters:
@@ -298,6 +320,11 @@ def read_maxquant(
     Returns:
         A `MuData` object containing the MaxQuant data.
     """
+    _warn_deprecated_reader(
+        "read_maxquant",
+        'read(identification_file, software="maxquant")'
+        + (" and mm.pp.to_peptide for the peptide table" if label == "label_free" else ""),
+    )
     identification_files = []
     if isinstance(identification_file, list):
         identification_files = identification_file
@@ -343,6 +370,9 @@ def read_fragpipe(
     extra_columns: list[str] | None = None,
 ) -> md.MuData:
     """
+    Deprecated; use [`read`][msmu.read] with `software="fragpipe"` and the same
+    `quantification_file`.
+
     Reads FragPipe output and returns a `MuData` object.
 
     Parameters:
@@ -356,6 +386,11 @@ def read_fragpipe(
     Returns:
         A `MuData` object containing the FragPipe data.
     """
+    _warn_deprecated_reader(
+        "read_fragpipe",
+        'read(identification_file, software="fragpipe"'
+        + (", quantification_file=quantification_file)" if quantification_file is not None else ")"),
+    )
     identification_files = []
     if isinstance(identification_file, list):
         identification_files = identification_file
@@ -408,6 +443,9 @@ def read_fragpipe(
 @log_provenance(file_inputs=("identification_file",))
 def read_delpi(identification_file: str | Path, extra_columns: list[str] | None = None) -> md.MuData:
     """
+    Deprecated; use [`read`][msmu.read] with `software="delpi"`, which also reads
+    DelPi's current output (`ms2_quantity`); this reader reads the earlier table (`posterior_error`, `ms2_area`).
+
     Reads a DELPI output file and returns a `MuData` object.
 
     Parameters:
@@ -417,6 +455,7 @@ def read_delpi(identification_file: str | Path, extra_columns: list[str] | None 
     Returns:
         A `MuData` object.
     """
+    _warn_deprecated_reader("read_delpi", 'read(identification_file, software="delpi")')
     identification_files = []
     if isinstance(identification_file, list):
         identification_files = identification_file
@@ -426,6 +465,11 @@ def read_delpi(identification_file: str | Path, extra_columns: list[str] | None 
         raise ValueError("Argument identification_file should be a string, Path, or list of strings/Paths.")
 
     identification_file_, identification_df_ = SearchResultDataFrameConverter().convert(identification_files)
+    if "ms2_quantity" in identification_df_.columns:
+        raise ValueError(
+            "this is DelPi's current output (it has 'ms2_quantity'); read_delpi reads the earlier table with "
+            "'posterior_error' and 'ms2_area'. Use read(identification_file, software='delpi')."
+        )
 
     reader = DelpiReader(
         identification_file=identification_file_,

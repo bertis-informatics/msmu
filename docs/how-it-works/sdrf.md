@@ -23,10 +23,10 @@ container is reshaped, while `.obs` holds only what is well-defined per observat
 Use [`attach_sdrf()`](../reference/pp/attach_sdrf.md) to store the SDRF on the container:
 
 ```python
-mdata = mm.read_sage(
-    identification_file="data/sage_tmt/sage/results.sage.tsv",
+mdata = mm.read(
+    "data/sage_tmt/sage/results.sage.tsv",
+    software="sage",
     quantification_file="data/sage_tmt/sage/tmt.tsv",
-    label="tmt",
 )
 mdata = mm.pp.attach_sdrf(
     mdata,

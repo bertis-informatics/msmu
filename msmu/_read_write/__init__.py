@@ -6,7 +6,7 @@ from ._reader_registry import (
     read_sdrf,
     # read_cptac,
     read_delpi,
-    read_search_result,
+    read,
 )
 from ._export import to_readable, write_csv, write_flashlfq_input, write_pin
 from ._import import add_quant
@@ -20,7 +20,7 @@ __all__ = [
     "read_sdrf",
     # "read_cptac",
     "read_delpi",
-    "read_search_result",
+    "read",
     "to_readable",
     "write_csv",
     "write_flashlfq_input",

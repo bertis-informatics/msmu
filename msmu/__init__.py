@@ -17,7 +17,7 @@ from ._read_write._reader_registry import (
     read_fragpipe,
     read_sdrf,
     read_delpi,
-    read_search_result,
+    read,
     # read_cptac,
 )
 from . import _utils as utils
@@ -55,7 +55,7 @@ __all__ = [
     "read_fragpipe",
     "read_sdrf",
     "read_delpi",
-    "read_search_result",
+    "read",
     # "read_cptac",
     "merge_mudata",
     "pp",

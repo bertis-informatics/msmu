@@ -140,8 +140,8 @@ def _require_engine_protein_group(var: pd.DataFrame, modality: str) -> None:
     if ENGINE_PROTEIN_GROUP_COLUMN not in var.columns:
         raise ValueError(
             f"{modality}.var has no '{ENGINE_PROTEIN_GROUP_COLUMN}' column, so there is no engine protein group to "
-            "use. read_diann, read_maxquant, read_fragpipe and read_search_result write it for DIA-NN, MaxQuant and "
-            "FragPipe tables, and to_peptide carries it. Sage and DelPi report no protein groups: use "
+            "use. read writes it for DIA-NN, MaxQuant and FragPipe tables, as do read_diann, read_maxquant "
+            "and read_fragpipe, and to_peptide carries it. Sage and DelPi report no protein groups: use "
             "method='parsimony'."
         )
     engine_groups = var[ENGINE_PROTEIN_GROUP_COLUMN]

@@ -24,16 +24,14 @@ def _apply_q_value_filter(mdata: md.MuData, modality: str, on: str = "all") -> m
 
 
 def _read_dia() -> md.MuData:
-    return mm.read_diann(identification_file=str(DATA_DIR / "diann_dia" / "diann" / "report.parquet"))
+    return mm.read(str(DATA_DIR / "diann_dia" / "diann" / "report.parquet"), software="diann")
 
 
 def _read_dda() -> md.MuData:
     # The LFQ table already creates a peptide modality, so to_peptide replaces it instead of adding one.
     dataset = DATA_DIR / "sage_lfq" / "sage"
-    return mm.read_sage(
-        identification_file=str(dataset / "results.sage.tsv"),
-        quantification_file=str(dataset / "lfq.tsv"),
-        label="label_free",
+    return mm.read(
+        str(dataset / "results.sage.tsv"), software="sage", quantification_file=str(dataset / "lfq.tsv")
     )
 
 
