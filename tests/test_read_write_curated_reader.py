@@ -116,6 +116,17 @@ def test_reads_a_small_table_into_the_psm_layout():
     assert psm.uns["curation"]["duplicate_feature_rows"] == 0
 
 
+def test_a_float_charge_column_is_read_as_integers():
+    # DIA-NN's parquet stores Precursor.Charge as a float.
+    frame = _table(THREE_ROWS).with_columns(pl.col("Precursor.Charge").cast(pl.Float64))
+
+    psm = _read(frame, _curation())
+
+    assert psm.var["charge"].dtype.kind == "i"
+    assert psm.var["charge"].tolist() == [2, 3, 2]
+    assert list(psm.var_names) == ["a.PEPTIDEK2", "a.QQQK3", "b.PEPTIDEK2"]
+
+
 def test_the_run_column_can_be_carried_as_an_extra_column():
     psm = _read(_table(THREE_ROWS), _curation(), extra_columns=["Run"])
 
@@ -743,6 +754,17 @@ def test_read_equals_read_diann_on_the_tutorial_report(tmp_path):
     reloaded = mm.read_h5mu(tmp_path / "curated.h5mu")
     assert reloaded["psm"].uns["curation"]["rule"] == "diann/v2/rules.json"
     assert reloaded["psm"].uns["curation"]["columns"]["filename"] == "Run"
+
+
+def test_read_reads_the_diann_parquet_charge_as_integers():
+    import msmu as mm
+
+    assert pl.scan_parquet(DIANN_REPORT).collect_schema()["Precursor.Charge"] == pl.Float64
+
+    charge = mm.read(str(DIANN_REPORT), software="diann")["psm"].var["charge"]
+
+    assert charge.dtype.kind == "i"
+    assert sorted(charge.unique().tolist()) == [2, 3, 4]
 
 
 def test_read_carries_extra_columns_into_var():

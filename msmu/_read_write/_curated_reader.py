@@ -525,11 +525,12 @@ class CuratedLongReader(SearchResultReader):
         return expressions
 
     def _scalar_expressions(self) -> list[pl.Expr]:
-        """``charge``, then each optional column the curation maps and the q-value, when the table provides it."""
+        """``charge`` as an integer whatever the table's dtype (DIA-NN's parquet stores it as a float), then
+        each optional column the curation maps and the q-value, when the table provides it."""
         mapping = self.curation.identification
         expressions: list[pl.Expr] = []
         if "charge" in mapping:
-            expressions.append(pl.col(mapping["charge"]).alias("charge"))
+            expressions.append(pl.col(mapping["charge"]).cast(pl.Int64, strict=False).alias("charge"))
         else:
             expressions.append(pl.lit(None, dtype=pl.Int64).alias("charge"))
         for msmu_column in VAR_COLUMNS_IN_ORDER:
