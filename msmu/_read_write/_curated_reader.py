@@ -360,7 +360,9 @@ class CuratedLongReader(SearchResultReader):
         for sentinel in curation.missing_sentinels:
             observed &= values != sentinel
 
-        sample_index, run_codes = np.unique(runs, return_inverse=True)
+        # factorize hashes the runs, then sorts only the distinct names; np.unique sorted every row's
+        # string, seconds on a multi-million-row report. Same order and codes.
+        run_codes, sample_index = pd.factorize(runs, sort=True)
         row = np.arange(len(features))[observed]
         column = run_codes[observed]
         matrix = sp.coo_matrix(

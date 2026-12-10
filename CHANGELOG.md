@@ -95,6 +95,9 @@ from git tags via setuptools-scm.
   feature table and the sparse quantity list the same features in the same order, as `read` builds
   them, the reader takes both as they are instead of matching millions of names; the result is
   unchanged.
+- **`read` and `read_diann` number the runs without sorting every row.** The sample order comes
+  from hashing the run names and sorting only the distinct ones, about 4 s faster on a
+  2.8-million-row DIA-NN report; the order is unchanged.
 - **Copying a `MuData` no longer rebuilds its bookkeeping.** Processing calls copy the parts as
   they are, and the calls that add or replace a modality rebuild it themselves. Large DIA
   pipelines run much faster.
