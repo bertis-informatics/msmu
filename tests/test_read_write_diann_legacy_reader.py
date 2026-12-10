@@ -39,3 +39,13 @@ def test_a_run_repeated_across_files_is_refused_naming_it(tmp_path):
         mm.read_diann([str(tmp_path / "part_a.tsv"), str(tmp_path / "part_b.tsv")])
     assert run in str(refused.value)
     assert "part_a.tsv" in str(refused.value) and "part_b.tsv" in str(refused.value)
+
+
+def test_the_parquet_charge_reads_as_integers():
+    """DIA-NN's parquet stores ``Precursor.Charge`` as a float; ``read_diann`` reads integers, as ``read`` does."""
+    assert pl.scan_parquet(REPORT).collect_schema()["Precursor.Charge"] == pl.Float64
+
+    charge = mm.read_diann(str(REPORT))["psm"].var["charge"]
+
+    assert charge.dtype.kind == "i"
+    assert sorted(charge.unique().tolist()) == [2, 3, 4]

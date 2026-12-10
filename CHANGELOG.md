@@ -152,6 +152,8 @@ from git tags via setuptools-scm.
 - **Workflows resumed from a checkpoint replay with verification.** `to_peptide`, `to_protein`
   and `to_ptm` return a finished `MuData`, so writing or copying it before the next call no
   longer breaks `pv.replay(verify=True)`.
+- **`read_diann` reads the charge as an integer.** DIA-NN's parquet stores `Precursor.Charge`
+  as a float, so `charge` came out `2.0, 3.0` from a parquet report; it is cast as `read` does.
 
 The `msmu-v2` hashing policy is unchanged, but the recorded output hashes of `to_peptide`,
 `to_protein` and `to_ptm` now describe the finished object, so replaying a history recorded with
