@@ -161,7 +161,8 @@ class DiannReader(SearchResultReader):
             pl.col("Modified.Sequence"),  # -> peptide
             pl.col("Stripped.Sequence"),  # -> stripped_peptide
             pl.col("Run"),  # -> filename
-            pl.col("Precursor.Charge"),  # -> charge
+            # DIA-NN's parquet stores the charge as a float; read it as an integer as `read` does.
+            pl.col("Precursor.Charge").cast(pl.Int64, strict=False),  # -> charge
             pl.col("RT"),  # -> rt
             pl.col("Precursor.Id"),  # for _make_unique_index (dropped at subset)
             pl.col(q_value_source),  # -> q_value

@@ -127,6 +127,9 @@ from git tags via setuptools-scm.
 - **`read` records the acquisition of a DIA-NN 1.8/1.9 report.** The rule
   document leaves it `unknown`, so `uns["acquisition"]` was `None` where `read_diann` writes
   `dia`; the catalog's category now decides.
+- **`read` and `read_diann` read the charge as an integer.** DIA-NN's parquet stores
+  `Precursor.Charge` as a float, so `charge` came out `2.0, 3.0` from it and as integers from
+  every other table.
 - **`apply_sdrf_to_obs(set_index=...)` keeps the other `mdata.obs` columns.** Columns attached
   earlier, for example by `add_meta`, became missing in `mdata.obs` after the rename.
 - **`compute_precursor_isolation_purity` keeps every mzML file name.** The extension was removed
