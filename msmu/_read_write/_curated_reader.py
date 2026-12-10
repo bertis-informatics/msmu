@@ -187,13 +187,11 @@ class CuratedLongReader(SearchResultReader):
                     f"{curation.rule_path}: {null_keys} rows have no {curation.feature_id_column!r}, the column that "
                     "identifies a feature within a run"
                 )
-        self.duplicate_feature_rows: int = int(
-            identification_df.select(self._plain_feature_index_expression().is_duplicated().sum()).item()
-        )
+        self.duplicate_feature_rows: int = _repeated_rows(identification_df, self._plain_feature_index_expression())
         self.quantity_scan_style: ScanStyle = "number"
         if quantity is not None and quantification_df is not None and not self.embedded_quantity:
             self.quantity_scan_style = self._scan_style(quantification_df, quantity.feature_key.get("scan_num"))
-            repeated_keys = int(quantification_df.select(self._quantity_index_expression().is_duplicated().sum()).item())
+            repeated_keys = _repeated_rows(quantification_df, self._quantity_index_expression())
             if repeated_keys:
                 raise ValueError(
                     f"{quantity.rule_path}: {repeated_keys} rows of the quantity table repeat a {quantity.level} key"
@@ -595,11 +593,22 @@ class CuratedLongReader(SearchResultReader):
         their order of appearance. Repeats are rows that spell the same index, so two runs whose
         names differ only around a ``.`` cannot share one. A table without repeats (decided once
         in ``__init__``) gets the plain index, as the engine-specific reader builds it, and skips
-        the numbering: its window functions group the whole table by the index, the costliest
-        step of reading a large DIA-NN table.
+        the numbering: its window functions group the whole table by the index twice, once for
+        the feature frame and once for the quantity.
         """
         plain = self._plain_feature_index_expression()
         if not self.duplicate_feature_rows:
             return plain
         occurrence = (pl.int_range(pl.len()).over(plain) + 1).cast(pl.Utf8)
         return pl.when(pl.len().over(plain) > 1).then(plain + "." + occurrence).otherwise(plain)
+
+
+def _repeated_rows(frame: pl.DataFrame, key: pl.Expr) -> int:
+    """Rows of ``frame`` whose ``key`` another row shares, counting every such row.
+
+    ``n_unique`` decides whether any key repeats at about the cost of the window count it replaced;
+    ``is_duplicated``, slower on a long string key, counts the rows only when one does.
+    """
+    if frame.select(key.n_unique()).item() == frame.height:
+        return 0
+    return int(frame.select(key.is_duplicated().sum()).item())

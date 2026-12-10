@@ -3,13 +3,13 @@
 Repeats are found on the index string, and a table without repeats takes the plain index without
 the numbering's window functions. That the plain index equals the engine-specific readers' on the
 shipped samples is covered by the equivalence tests already in place:
-``test_read_search_result_equals_read_diann_on_the_tutorial_report`` (precursor index, needs
-apb-catalog) and ``test_read_search_result_equals_read_sage_lfq_on_the_sample`` in
-``test_read_write_curated_reader.py``, ``test_read_search_result_equals_read_sage_on_the_sample``
-and ``test_read_search_result_equals_read_sage_tmt_on_the_sample`` (scan index) in
+``test_read_equals_read_diann_on_the_tutorial_report`` (precursor index, needs
+apb-catalog) and ``test_read_equals_read_sage_lfq_on_the_sample`` in
+``test_read_write_curated_reader.py``, ``test_read_equals_read_sage_on_the_sample``
+and ``test_read_equals_read_sage_tmt_on_the_sample`` (scan index) in
 ``test_read_write_local_curation.py``. The numbering of a table that does repeat a run's feature
 is ``test_rows_repeating_a_run_feature_are_kept_under_a_numbered_index`` and, on a Sage table
-with two PSMs of one scan, ``test_read_search_result_refuses_repeated_scans_next_to_a_scan_level_quantity_table``
+with two PSMs of one scan, ``test_read_refuses_repeated_scans_next_to_a_scan_level_quantity_table``
 in the same files.
 """
 
