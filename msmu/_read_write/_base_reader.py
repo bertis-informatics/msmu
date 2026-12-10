@@ -456,12 +456,22 @@ class SearchResultReader:
         if self.search_settings.quantification_level == self.search_settings.identification_level:
             if isinstance(mudata_input.norm_quant_df, SparseQuantFrame):
                 sparse_quant = mudata_input.norm_quant_df
-                common_index = mudata_input.norm_identification_df.index.intersection(sparse_quant.index)
-                mod_adata = ad.AnnData(
-                    X=sparse_quant.anndata_x(common_index),  # (samples x features) sparse, no dense pivot
-                    obs=pd.DataFrame(index=sparse_quant.columns),
-                    var=mudata_input.norm_identification_df.loc[common_index, :],
-                )
+                ident = mudata_input.norm_identification_df
+                if ident.index.equals(sparse_quant.index):
+                    # Built from one table in one order (the curated reader): take both as they are
+                    # instead of hashing millions of feature names to align them.
+                    mod_adata = ad.AnnData(
+                        X=sparse_quant.matrix.T.tocsr(),
+                        obs=pd.DataFrame(index=sparse_quant.columns),
+                        var=ident,
+                    )
+                else:
+                    common_index = ident.index.intersection(sparse_quant.index)
+                    mod_adata = ad.AnnData(
+                        X=sparse_quant.anndata_x(common_index),  # (samples x features) sparse, no dense pivot
+                        obs=pd.DataFrame(index=sparse_quant.columns),
+                        var=ident.loc[common_index, :],
+                    )
             else:
                 common_index = mudata_input.norm_identification_df.index.intersection(
                     mudata_input.norm_quant_df.index

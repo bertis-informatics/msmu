@@ -138,3 +138,31 @@ def test_build_mudata_with_quantification(identification_df: pd.DataFrame):
     assert np.isnan(mdata.mod["psm"].X[1, 0])
     # The decoy PSM keeps its quantification.
     np.testing.assert_array_equal(mdata.mod["psm"].X[:, 1], [2.0, 3.0])
+
+
+@pytest.mark.parametrize("quant_order", [[0, 1], [1, 0]], ids=["same_order", "reordered"])
+def test_build_mudata_aligns_a_sparse_quantity_whatever_its_feature_order(
+    identification_df: pd.DataFrame, quant_order: list[int]
+):
+    # The curated reader builds the sparse quantity in the identification's order, so the reader takes
+    # it as it is; a quantity in another order is still aligned by name.
+    import scipy.sparse as sp
+
+    from msmu._core._blockdiag import SparseQuantFrame
+    from msmu._read_write._base_reader import MuDataInput
+
+    reader = DummyReader(identification_df, quant_df=None, quant_level="psm")
+    identifications = reader._make_mudata_input().norm_identification_df
+    features = identifications.index.tolist()  # ["file1.raw.1", "file2.raw.2"]
+    values = np.array([[1.0, 0.0], [0.0, 3.0]])  # (features x samples) in identification order
+    quantity = SparseQuantFrame(
+        matrix=sp.csr_matrix(values[quant_order]),
+        index=pd.Index([features[i] for i in quant_order]),
+        columns=pd.Index(["s1", "s2"]),
+    )
+
+    psm = reader._build_mudata(MuDataInput(norm_identification_df=identifications, norm_quant_df=quantity))["psm"]
+
+    assert psm.var_names.tolist() == features
+    assert psm.obs_names.tolist() == ["s1", "s2"]
+    np.testing.assert_array_equal(psm.X.toarray(), values.T)

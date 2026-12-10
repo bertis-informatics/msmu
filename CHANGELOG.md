@@ -91,6 +91,10 @@ from git tags via setuptools-scm.
 - **`read` numbers the feature index only when a run repeats a feature.** A table
   without repeats, such as a DIA-NN report, skips the numbering's window functions; the result is
   unchanged.
+- **Reading a block-diagonal quantity skips aligning features that already line up.** When the
+  feature table and the sparse quantity list the same features in the same order, as `read` builds
+  them, the reader takes both as they are instead of matching millions of names; the result is
+  unchanged.
 - **Copying a `MuData` no longer rebuilds its bookkeeping.** Processing calls copy the parts as
   they are, and the calls that add or replace a modality rebuild it themselves. Large DIA
   pipelines run much faster.
