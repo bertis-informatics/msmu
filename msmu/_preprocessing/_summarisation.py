@@ -190,6 +190,8 @@ def warn_if_not_log_scale(matrix, context: str) -> None:
     than failing, so this warns instead of leaving the user with no signal. It is a heuristic, hence
     a warning and not an error.
     """
+    if matrix is None:
+        return
     values = dense_block(matrix) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
     if values.size == 0:
         return
@@ -531,10 +533,7 @@ class Scorer:
         """Return a pure function that returns numeric PEPs (for pandas .agg)."""
         if method == "best_pep":
             return lambda x: cls.best_pep(x).picked_pep
-        elif method == "combined":
-            return lambda x: cls.combined(x).picked_pep
-        else:
-            raise ValueError(f"Scoring method '{method}' not recognized.")
+        raise ValueError(f"Scoring method '{method}' not recognized.")
 
     @classmethod
     def score_variables_from_layer(cls, pep_layer: np.ndarray, method: str) -> np.ndarray:
@@ -570,12 +569,14 @@ class Aggregator:
     def __init__(
         self,
         identification_df: pd.DataFrame,
-        quantification_df: pd.DataFrame,
+        quantification_df: "pd.DataFrame | SparseQuant | None",
         agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"],
         score_method: Literal["best_pep"],
     ) -> None:
         self._id_df: pd.DataFrame = identification_df.copy()
-        self._quant_df: pd.DataFrame = quantification_df.copy()
+        # ``None`` when the source modality carries no quantification (``.X is None``): only the
+        # identifications are aggregated then.
+        self._quant_df = None if quantification_df is None else quantification_df.copy()
         self._agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"] = agg_method
         self._score_method: Literal["best_pep"] = score_method
 
@@ -689,7 +690,14 @@ class Aggregator:
 
         return aggregated_table.rename_axis(index=None)
 
-    def aggregate_quantification(self) -> pd.DataFrame:
+    def aggregate_quantification(self) -> pd.DataFrame | None:
+        """Aggregate the quantification per group, or return ``None`` when there is none.
+
+        A group with no observed value in a sample is ``NaN`` for every method, ``sum`` included:
+        a sum over no observation is a missing value, not an intensity of 0.
+        """
+        if self._quant_df is None:
+            return None
         if isinstance(self._quant_df, SparseQuant):
             return self._aggregate_quantification_sparse()
 
@@ -711,6 +719,8 @@ class Aggregator:
                     index=sample_columns,
                 )
             )
+        elif self._agg_method == "sum":
+            agg_quant_df = grouped_quant[sample_columns].sum(min_count=1)
         else:
             agg_quant_df = grouped_quant.agg(self._agg_method)
 
@@ -784,9 +794,12 @@ class SummarisationPrep:
         )
         self._rank_tuple = new_rank_tuple
 
-    def prepare_data_to_summarise(self) -> pd.DataFrame:
+    def prepare_data_to_summarise(self) -> tuple[pd.DataFrame, "pd.DataFrame | SparseQuant | None"]:
         identification_df: pd.DataFrame = self.adata.var.copy()
-        if is_sparse(self.adata.X):
+        if self.adata.X is None:
+            # Identifications only (e.g., a PSM table without quantities): nothing to aggregate.
+            quantification_df = None
+        elif is_sparse(self.adata.X):
             # Keep the block-diagonal quantification sparse; the aggregator reduces it per group
             # without materialising the full (samples x features) matrix. Values are aligned to
             # var order (== identification_df order) so no dense pivot is needed here.
@@ -843,6 +856,13 @@ class SummarisationPrep:
 
     def prep(self):
         identification_df, quantification_df = self.prepare_data_to_summarise()
+        if quantification_df is None:
+            if self.rank_tuple:
+                raise ValueError(
+                    "top_n ranks features by their intensity, but the modality has no quantification (.X is None)."
+                )
+            # The filters only mask quantification values, so there is nothing for them to do.
+            return identification_df, None
 
         # Only the rank mask needs the quant densely (FeatureRanker ranks features by intensity); the
         # column/purity filter is computed from the identification frame and applied sparse-natively
@@ -928,6 +948,10 @@ class PtmSummarisationPrep(SummarisationPrep):
 
     def prep(self):
         identification_df, quantification_df = self.prepare_data_to_summarise()
+        if quantification_df is None and self.rank_tuple:
+            raise ValueError(
+                "top_n ranks features by their intensity, but the modality has no quantification (.X is None)."
+            )
         # PTM sites are aggregated from the peptide modality, which is dense (peptides span samples,
         # so it is not block-diagonal). Densify defensively if a sparse .X is ever passed -- the
         # pd.merge below cannot operate on a SparseQuant.
@@ -948,6 +972,9 @@ class PtmSummarisationPrep(SummarisationPrep):
         labelled_ptm_df = self.label_ptm_site(
             data=modi_df,
         )
+
+        if quantification_df is None:
+            return labelled_ptm_df, None
 
         quantification_df = pd.merge(
             labelled_ptm_df[["peptide", "protein_site"]],
