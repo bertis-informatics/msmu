@@ -67,9 +67,23 @@ class PlotData:
             self.modality,
             layer=self.layer,
             feature_class="decoy",
-            is_quantified=self._has_quantification(self._get_data()),
+            is_quantified=self._is_quantified(),
             **self.kwargs,
         )
+
+    def _has_matrix(self) -> bool:
+        """Return whether the modality carries a quantification matrix at all (``.X`` is not ``None``)."""
+        adata = get_anndata_mod(self.mdata, self.modality)
+        matrix = adata.X if self.layer is None else adata.layers.get(self.layer)
+        return matrix is not None or (self.layer is not None and self.layer not in adata.layers)
+
+    def _is_quantified(self) -> bool:
+        """Return whether counts come from the quantification; a modality without ``.X`` counts from the annotation."""
+        if self.is_quantified is not None:
+            return self.is_quantified
+        if not self._has_matrix():
+            return False
+        return self._has_quantification(self._get_data())
 
     def _has_quantification(self, data: pd.DataFrame) -> bool:
         """Return whether counts come from the quantification: the given value, or any quantified value in `data`."""
@@ -122,12 +136,13 @@ class PlotData:
         self,
         groupby: str,
         obs_column: str,
-    ) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    ) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame | None]:
         """Resolve common inputs for variable-oriented plot preparation."""
         groupby_type, groupby_column = self._get_groupby_column(groupby, obs_column)
         obs_df = self._get_obs(obs_column, groupby=groupby_column if groupby_type == "obs" else None)
         var_df = self._get_var(groupby=groupby_column if groupby_type == "var" else None)
-        orig_df = self._get_data()
+        # None without a quantification matrix (.X is None): the callers then count from the annotation.
+        orig_df = self._get_data() if self._has_matrix() else None
 
         return groupby_type, obs_df, var_df, orig_df
 
@@ -304,11 +319,14 @@ class PlotData:
         """
         obs_df = self._get_obs(obs_column, groupby=groupby)
         var_df = self._get_var()
-        orig_df = self._get_data()
+        # Without a quantification matrix (.X is None) the counts come from the annotation, as for an
+        # all-missing one.
+        orig_df = self._get_data() if self._has_matrix() else None
+        has_no_values = orig_df is None or np.nansum(orig_df) == 0
 
-        if (np.nansum(orig_df) == 0) or (groupby == "fraction"):
+        if has_no_values or (groupby == "fraction"):
             prep_df = var_df.copy()
-            if np.nansum(orig_df) == 0:
+            if has_no_values:
                 logger.debug("No data available for the selected modality. Counting from var.")
             if groupby == "fraction":
                 var_df["fraction"] = var_df["filename"]
@@ -365,7 +383,7 @@ class PlotData:
         """
         groupby_type, obs_df, var_df, orig_df = self._resolve_var_grouping_inputs(groupby, obs_column)
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if orig_df is None or not self._has_quantification(orig_df) or groupby_type == "var":
             categories = var_df[groupby].unique()
             prep_df = var_df[[groupby, var_column]].groupby(groupby, observed=True).value_counts().reset_index()
             prep_df[groupby] = pd.Categorical(prep_df[groupby], categories=categories)
@@ -403,7 +421,7 @@ class PlotData:
         """
         groupby_type, obs_df, var_df, orig_df = self._resolve_var_grouping_inputs(groupby, obs_column)
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if orig_df is None or not self._has_quantification(orig_df) or groupby_type == "var":
             prep_df: pd.DataFrame = var_df.loc[:, [groupby, var_column]]
         else:
             prep_df = self._get_present_var_records(
@@ -435,7 +453,7 @@ class PlotData:
         groupby_type, obs_df, var_df, orig_df = self._resolve_var_grouping_inputs(groupby, obs_column)
         groupby_categories = obs_df[groupby].unique() if groupby_type == "obs" else var_df[groupby].unique()
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if orig_df is None or not self._has_quantification(orig_df) or groupby_type == "var":
             prep_df: pd.DataFrame = var_df.loc[:, [groupby, var_column]]
         else:
             prep_df = self._get_present_var_records(
@@ -469,7 +487,7 @@ class PlotData:
         groupby_type, obs_df, var_df, orig_df = self._resolve_var_grouping_inputs(groupby, obs_column)
         group_categories = obs_df[groupby].unique() if groupby_type == "obs" else var_df[groupby].unique()
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if orig_df is None or not self._has_quantification(orig_df) or groupby_type == "var":
             prep_df: pd.DataFrame = var_df.loc[:, [groupby, var_column]]
         else:
             prep_df = self._get_present_var_records(
@@ -516,11 +534,11 @@ class PlotData:
         groupby_type, groupby_column = self._get_groupby_column(groupby, obs_column)
         obs_df = self._get_obs(obs_column, groupby=groupby_column if groupby_type == "obs" else None)
         var_df = self._get_var(groupby=groupby_column if groupby_type == "var" else None)
-        orig_df = self._get_data()
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if not self._is_quantified() or groupby_type == "var":
             prep_df = var_df[groupby].value_counts().reset_index()
         else:
+            orig_df = self._get_data()
             melt_df = orig_df.notna().groupby(obs_df[groupby], observed=True).any().T
             prep_df = melt_df.sum().reset_index()
 

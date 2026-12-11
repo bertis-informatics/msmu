@@ -125,6 +125,8 @@ from git tags via setuptools-scm.
   the tools and plots that read `.X` raise a `ValueError` saying `.X is None`, instead of an
   `AttributeError` or "Must pass 2-d input". `log2_transform` no longer replaces a `None` `.X`
   with a matrix of NaN.
+- **`plot_id` and `plot_var` count identifications without quantification.** A modality whose
+  `.X` is `None` is counted from its annotation, as one with no observed value already was.
 - **`agg_method="sum"` leaves a group with no observed value `NaN`.** It reported 0, which a log2
   transform turned into `-inf` and which otherwise read as a measured intensity. This changes the
   result of `sum` rollups wherever a group is missing in a sample.

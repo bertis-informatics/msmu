@@ -163,3 +163,39 @@ def test_steps_that_need_intensities_say_the_modality_has_none(step):
         step(mdata)
 
     assert mdata["protein"].X is None  # left as it was, not filled with NaN
+
+
+def _id_only_psm(X) -> MuData:
+    var = pd.DataFrame(
+        {
+            "filename": ["r1", "r1", "r2", "r2", "r2"],
+            "decoy": [0, 0, 0, 0, 1],
+            "charge": [2, 3, 2, 2, 3],
+        },
+        index=[f"f{i}" for i in range(5)],
+    )
+    obs = pd.DataFrame({"filename": ["r1", "r2"]}, index=["r1", "r2"])
+    adata = AnnData(X=X, obs=obs, var=var)
+    adata.uns["search_engine"] = "sage"
+    mdata = MuData({"psm": adata})
+    mdata.obs["filename"] = obs["filename"]
+    return mdata
+
+
+def _bars(fig) -> list[tuple[list, list]]:
+    return [(list(trace.x), list(trace.y)) for trace in fig.data]
+
+
+@pytest.mark.parametrize(
+    "plot",
+    [
+        lambda m: mm.pl.plot_id(m, modality="psm", groupby="filename", include_decoy=True),
+        lambda m: mm.pl.plot_var(m, modality="psm", var_column="charge", groupby="filename"),
+    ],
+    ids=["plot_id", "plot_var"],
+)
+def test_count_plots_count_identifications_without_quantification(plot):
+    # Counted from the annotation, exactly as for a quantification matrix with no observed value.
+    all_missing = np.full((2, 5), np.nan, dtype=np.float32)
+
+    assert _bars(plot(_id_only_psm(None))) == _bars(plot(_id_only_psm(all_missing)))
