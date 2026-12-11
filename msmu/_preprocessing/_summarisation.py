@@ -9,7 +9,7 @@ import scipy.sparse as sp
 from scipy.sparse.csgraph import connected_components
 
 from ..logging_utils import get_logger
-from .._core._blockdiag import aggregate_features_by_group, dense_block, is_sparse, to_dense_df
+from .._core._blockdiag import aggregate_features_by_group, dense_block, is_sparse
 from .._utils._anndata import DECOY_COLUMN, _require_columns
 from .._utils._pandas import split_delimited_strings
 from .._utils.fasta import CANONICAL_CONTAMINANT_PREFIX
@@ -411,84 +411,177 @@ MATRIX_ROLLUP_FUNCTIONS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
 MATRIX_ROLLUP_METHODS: tuple[str, ...] = tuple(MATRIX_ROLLUP_FUNCTIONS)
 
 
+def _roll_up_blocks(method: str, blocks: list[np.ndarray]) -> list[np.ndarray]:
+    """Apply one matrix rollup to several groups' blocks; a module-level function so workers can run it."""
+    rollup_function = MATRIX_ROLLUP_FUNCTIONS[method]
+    return [rollup_function(block) for block in blocks]
+
+
+def apply_matrix_rollup(
+    feature_by_sample_values: np.ndarray, group_keys, method: str, n_jobs: int = 1
+) -> tuple[pd.Index, np.ndarray]:
+    """Roll up each group's feature-by-sample block with a matrix rollup.
+
+    Groups come out in the order of a pandas ``groupby(sort=True, observed=True)`` over ``group_keys``
+    (features without a group are left out), so the result aligns with the aggregated identifications.
+    ``n_jobs`` > 1 spreads the groups over that many worker processes; the result does not depend on it.
+
+    Returns:
+        ``(groups, estimates)`` with ``estimates`` of shape ``(n_groups, n_samples)``.
+    """
+    if n_jobs < 1:
+        raise ValueError(f"n_jobs should be 1 or more, got {n_jobs}.")
+    codes, groups = pd.factorize(pd.Series(group_keys), sort=True)
+    if isinstance(groups, pd.CategoricalIndex):
+        groups = pd.Index(groups.astype(object))
+    has_group = codes >= 0
+    values = np.asarray(feature_by_sample_values, dtype=float)[has_group]
+    codes = codes[has_group]
+
+    order = np.argsort(codes, kind="stable")
+    boundaries = np.cumsum(np.bincount(codes, minlength=len(groups)))[:-1]
+    blocks = np.split(values[order], boundaries)
+
+    if n_jobs == 1 or len(blocks) < 2:
+        estimates = _roll_up_blocks(method, blocks)
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+
+        number_of_chunks = min(len(blocks), n_jobs * 4)
+        chunk_bounds = np.linspace(0, len(blocks), number_of_chunks + 1).astype(int)
+        chunks = [blocks[start:stop] for start, stop in zip(chunk_bounds[:-1], chunk_bounds[1:])]
+        with ProcessPoolExecutor(max_workers=n_jobs) as executor:
+            estimates = [
+                estimate
+                for chunk_estimates in executor.map(_roll_up_blocks, [method] * len(chunks), chunks)
+                for estimate in chunk_estimates
+            ]
+
+    number_of_samples = values.shape[1]
+    stacked = np.vstack(estimates) if estimates else np.empty((0, number_of_samples))
+    return pd.Index(groups), stacked
+
+
+# How each ``rank_method`` scores a feature from its observed values across the samples.
+RANK_SCORE_REDUCERS: dict[str, str] = {
+    "total_intensity": "sum",
+    "max_intensity": "max",
+    "median_intensity": "median",
+    "mean_intensity": "mean",
+}
+
+
+def _sparse_column_scores(matrix: sp.spmatrix, reducer: str) -> np.ndarray:
+    """Score each feature (column) of a ``(samples, features)`` sparse matrix from its stored values.
+
+    Only stored cells are observations, so the scores equal the NaN-skipping reductions of the dense
+    matrix without ever building it. A feature with no observation scores ``NaN``.
+    """
+    coo = matrix.tocoo()
+    observed = np.isfinite(coo.data)
+    columns, values = coo.col[observed], coo.data[observed].astype(float)
+    number_of_features = matrix.shape[1]
+    counts = np.bincount(columns, minlength=number_of_features)
+    scores = np.full(number_of_features, np.nan)
+    has_observation = counts > 0
+
+    if reducer in ("sum", "mean"):
+        sums = np.bincount(columns, weights=values, minlength=number_of_features)
+        scores[has_observation] = sums[has_observation] if reducer == "sum" else (sums / np.maximum(counts, 1))[has_observation]
+        return scores
+
+    # max and median: sort the values within each column, then index into each column's run.
+    order = np.lexsort((values, columns))
+    sorted_values = values[order]
+    run_starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    observed_starts, observed_counts = run_starts[has_observation], counts[has_observation]
+    if reducer == "max":
+        scores[has_observation] = sorted_values[observed_starts + observed_counts - 1]
+    elif reducer == "median":
+        lower = sorted_values[observed_starts + (observed_counts - 1) // 2]
+        upper = sorted_values[observed_starts + observed_counts // 2]
+        scores[has_observation] = (lower + upper) / 2
+    else:
+        raise ValueError(f"Unknown rank reducer '{reducer}'.")
+    return scores
+
+
+def feature_rank_scores(quantification, rank_method: str, exclude_columns: Sequence[str] = ()) -> np.ndarray:
+    """Score every feature for ``top_n`` ranking from its observed values, NaN where it has none.
+
+    ``quantification`` is a ``(features, samples)`` DataFrame or a :class:`SparseQuant`; a sparse one is
+    scored from its stored values without densifying it.
+    """
+    if rank_method not in RANK_SCORE_REDUCERS:
+        raise ValueError(f"Unknown rank_method '{rank_method}'. Choose from {tuple(RANK_SCORE_REDUCERS)}.")
+    reducer = RANK_SCORE_REDUCERS[rank_method]
+    if isinstance(quantification, SparseQuant):
+        return _sparse_column_scores(quantification.matrix, reducer)
+
+    sample_values = quantification.drop(columns=[column for column in exclude_columns if column in quantification])
+    sample_values = sample_values.apply(pd.to_numeric)
+    if reducer == "sum":
+        return sample_values.sum(axis=1, min_count=1).to_numpy(dtype=float)
+    return getattr(sample_values, reducer)(axis=1).to_numpy(dtype=float)
+
+
+def rank_within_groups(identification_df: pd.DataFrame, scores: np.ndarray, col_to_groupby: str) -> np.ndarray:
+    """Rank features within their group by descending score: 1, 2, 3, ... with no ties.
+
+    A tie in score goes to the lower ``PEP`` when the table has one, then to the feature listed first,
+    so ``top_n`` keeps exactly ``n`` features of a group that has that many with an observation. A
+    feature with no observation is not ranked (``NaN``).
+    """
+    order_frame = pd.DataFrame(
+        {
+            "group": identification_df[col_to_groupby].to_numpy(),
+            "score": scores,
+            "pep": identification_df["PEP"].to_numpy(dtype=float) if "PEP" in identification_df else 0.0,
+            "position": np.arange(len(identification_df)),
+        }
+    )
+    ordered = order_frame.sort_values(
+        ["group", "score", "pep", "position"], ascending=[True, False, True, True], na_position="last", kind="stable"
+    )
+    ranks = np.empty(len(ordered), dtype=float)
+    ranks[ordered["position"].to_numpy()] = ordered.groupby("group", sort=False, observed=True).cumcount().to_numpy() + 1
+    ranks[np.isnan(scores)] = np.nan
+    return ranks
+
+
 class FeatureRanker:
-    """Ranking methods for selecting top features based on quantification data."""
+    """Ranking methods for selecting top features based on quantification data.
+
+    Each method adds ``rank_score`` and ``rank`` (1 = best in its group, ties broken by ``PEP`` and then
+    by order; ``NaN`` for a feature with no observation) to ``identification_df`` and returns it.
+    """
+
+    @staticmethod
+    def _rank(identification_df, quantification_df, col_to_groupby, rank_method):
+        scores = feature_rank_scores(quantification_df, rank_method, exclude_columns=[col_to_groupby])
+        identification_df.loc[:, "rank_score"] = scores
+        identification_df.loc[:, "rank"] = rank_within_groups(identification_df, scores, col_to_groupby)
+        return identification_df
 
     @staticmethod
     def total_intensity(identification_df, quantification_df, col_to_groupby):
-        """
-        Rank features based on total intensity across all samples.
-
-        Args:
-            identification_df (pd.DataFrame): DataFrame containing feature identifications.
-            quantification_df (pd.DataFrame): DataFrame containing feature quantifications.
-            col_to_groupby (str): Column name to group by for ranking.
-
-        Returns:
-            pd.DataFrame: DataFrame with added 'rank_score' and 'rank' columns.
-        """
-        sum_intensity = quantification_df.sum(axis=1)
-        identification_df.loc[:, "rank_score"] = sum_intensity
-        identification_df.loc[:, "rank"] = identification_df.groupby(col_to_groupby)["rank_score"].rank(ascending=False)
-
-        return identification_df
+        """Rank features by their total intensity across the samples."""
+        return FeatureRanker._rank(identification_df, quantification_df, col_to_groupby, "total_intensity")
 
     @staticmethod
     def max_intensity(identification_df, quantification_df, col_to_groupby):
-        """
-        Rank features based on maximum intensity across all samples.
-
-        Args:
-            identification_df (pd.DataFrame): DataFrame containing feature identifications.
-            quantification_df (pd.DataFrame): DataFrame containing feature quantifications.
-            col_to_groupby (str): Column name to group by for ranking.
-
-        Returns:
-            pd.DataFrame: DataFrame with added 'rank_score' and 'rank' columns.
-        """
-        max_intensity = quantification_df.max(axis=1)
-        identification_df.loc[:, "rank_score"] = max_intensity
-        identification_df.loc[:, "rank"] = identification_df.groupby(col_to_groupby)["rank_score"].rank(ascending=False)
-
-        return identification_df
+        """Rank features by their maximum intensity across the samples."""
+        return FeatureRanker._rank(identification_df, quantification_df, col_to_groupby, "max_intensity")
 
     @staticmethod
     def median_intensity(identification_df, quantification_df, col_to_groupby):
-        """
-        Rank features based on median intensity across all samples.
-
-        Args:
-            identification_df (pd.DataFrame): DataFrame containing feature identifications.
-            quantification_df (pd.DataFrame): DataFrame containing feature quantifications.
-            col_to_groupby (str): Column name to group by for ranking.
-
-        Returns:
-            pd.DataFrame: DataFrame with added 'rank_score' and 'rank' columns.
-        """
-        median_intensity = quantification_df.median(axis=1)
-        identification_df.loc[:, "rank_score"] = median_intensity
-        identification_df.loc[:, "rank"] = identification_df.groupby(col_to_groupby)["rank_score"].rank(ascending=False)
-
-        return identification_df
+        """Rank features by their median intensity across the samples."""
+        return FeatureRanker._rank(identification_df, quantification_df, col_to_groupby, "median_intensity")
 
     @staticmethod
     def mean_intensity(identification_df, quantification_df, col_to_groupby):
-        """
-        Rank features based on mean intensity across all samples.
-
-        Args:
-            identification_df (pd.DataFrame): DataFrame containing feature identifications.
-            quantification_df (pd.DataFrame): DataFrame containing feature quantifications.
-            col_to_groupby (str): Column name to group by for ranking.
-
-        Returns:
-            pd.DataFrame: DataFrame with added 'rank_score' and 'rank' columns.
-        """
-        mean_intensity = quantification_df.mean(axis=1)
-        identification_df.loc[:, "rank_score"] = mean_intensity
-        identification_df.loc[:, "rank"] = identification_df.groupby(col_to_groupby)["rank_score"].rank(ascending=False)
-
-        return identification_df
+        """Rank features by their mean intensity across the samples."""
+        return FeatureRanker._rank(identification_df, quantification_df, col_to_groupby, "mean_intensity")
 
 
 class Scorer:
@@ -528,9 +621,10 @@ class Scorer:
 
     @classmethod
     def func(cls, method: str):
-        """Return a pure function that returns numeric PEPs (for pandas .agg)."""
+        """Return the aggregation pandas ``.agg`` applies to a group's PEPs."""
         if method == "best_pep":
-            return lambda x: cls.best_pep(x).picked_pep
+            # pandas' own NaN-skipping minimum: what ``best_pep`` picks, without a Python call per group.
+            return "min"
         elif method == "combined":
             return lambda x: cls.combined(x).picked_pep
         else:
@@ -573,11 +667,14 @@ class Aggregator:
         quantification_df: pd.DataFrame,
         agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"],
         score_method: Literal["best_pep"],
+        n_jobs: int = 1,
     ) -> None:
         self._id_df: pd.DataFrame = identification_df.copy()
         self._quant_df: pd.DataFrame = quantification_df.copy()
         self._agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"] = agg_method
         self._score_method: Literal["best_pep"] = score_method
+        # Worker processes for the matrix rollups (median_polish, directlfq).
+        self._n_jobs: int = n_jobs
 
         self._id_agg_dict: dict = dict()  # placeholder
         self._col_to_groupby: str = ""  # placeholder
@@ -629,11 +726,12 @@ class Aggregator:
         agg_method,
         score_method,
         protein_col,
+        n_jobs: int = 1,
     ):
         """
         Create a protein-level aggregator.
         """
-        aggregator = cls(identification_df, quantification_df, agg_method, score_method)
+        aggregator = cls(identification_df, quantification_df, agg_method, score_method, n_jobs=n_jobs)
         aggregator._col_to_groupby = protein_col
         aggregator._id_agg_dict = {
             # "total_psm": "sum",
@@ -653,11 +751,12 @@ class Aggregator:
         identification_df,
         quantification_df,
         agg_method,
+        n_jobs: int = 1,
     ):
         """
         Create a PTM site-level aggregator.
         """
-        aggregator = cls(identification_df, quantification_df, agg_method, None)
+        aggregator = cls(identification_df, quantification_df, agg_method, None, n_jobs=n_jobs)
         aggregator._col_to_groupby = "protein_site"
         aggregator._id_agg_dict = {
             "count_psm": ("count_psm", "sum"),
@@ -704,13 +803,13 @@ class Aggregator:
         # Matrix rollups operate on each group's full feature-by-sample submatrix, so they cannot
         # be expressed as a column-wise pandas aggregation and are applied per group instead.
         if self._agg_method in MATRIX_ROLLUP_FUNCTIONS:
-            rollup_function = MATRIX_ROLLUP_FUNCTIONS[self._agg_method]
-            agg_quant_df = grouped_quant[sample_columns].apply(
-                lambda group_quant: pd.Series(
-                    rollup_function(group_quant.to_numpy(dtype=float)),
-                    index=sample_columns,
-                )
+            groups, estimates = apply_matrix_rollup(
+                self._quant_df[sample_columns].to_numpy(dtype=float),
+                self._id_df[self._col_to_groupby].to_numpy(),
+                self._agg_method,
+                n_jobs=self._n_jobs,
             )
+            agg_quant_df = pd.DataFrame(estimates, index=groups, columns=sample_columns)
         else:
             agg_quant_df = grouped_quant.agg(self._agg_method)
 
@@ -808,18 +907,12 @@ class SummarisationPrep:
 
         return filter_indices
 
-    def _make_rank_mask(self) -> pd.Series:
+    def _make_rank_mask(self, identification_df: pd.DataFrame, quantification_df, col_to_groupby: str) -> pd.Series:
+        """Mask of the features among the ``top_n`` of their group, scored on ``quantification_df``."""
         rank_method, top_n = self.rank_tuple
-
-        ranked_id_df = FeatureRanker().__getattribute__(rank_method)(
-            identification_df=self.adata.var,
-            quantification_df=to_dense_df(self.adata).transpose(),
-            col_to_groupby=self._col_to_groupby,
-        )
-
-        rank_mask = _mask_boolean_filter(values_to_mask=ranked_id_df["rank"], keep="le", value=top_n)
-
-        return rank_mask
+        scores = feature_rank_scores(quantification_df, rank_method, exclude_columns=[col_to_groupby])
+        ranks = rank_within_groups(identification_df, scores, col_to_groupby)
+        return pd.Series(ranks <= top_n, index=identification_df.index)
 
     def _mask_quantification(self, quant_df, mask_indices: pd.Series):
         if isinstance(quant_df, SparseQuant):
@@ -844,27 +937,15 @@ class SummarisationPrep:
     def prep(self):
         identification_df, quantification_df = self.prepare_data_to_summarise()
 
-        # Only the rank mask needs the quant densely (FeatureRanker ranks features by intensity); the
-        # column/purity filter is computed from the identification frame and applied sparse-natively
-        # (drop feature columns) below. So a sparse block-diagonal is densified only when a rank is
-        # requested -- the common TMT to_peptide (purity filter, no rank) stays sparse end-to-end,
-        # which is the whole point of the block-diagonal representation.
-        if isinstance(quantification_df, SparseQuant) and self.rank_tuple:
-            logger.debug("Densifying sparse quantification for rank-masked summarisation.")
-            quantification_df = pd.DataFrame(
-                dense_block(quantification_df.matrix).T,
-                index=self.adata.var_names,
-                columns=quantification_df.sample_names,
-            )
-
-        # make filter mask
+        # A sparse block-diagonal quantification stays sparse throughout: the filter drops stored
+        # entries and the rank is scored from the stored values, so it is never densified here.
         if self._filter_dict:
             filter_mask = self._make_filter_mask(identification_df)
             quantification_df = self._mask_quantification(quantification_df, filter_mask)
 
-        # make rank mask
+        # Ranked after the filter, so a feature the filter masked cannot take a top_n place.
         if self.rank_tuple:
-            rank_mask = self._make_rank_mask()
+            rank_mask = self._make_rank_mask(identification_df, quantification_df, self._col_to_groupby)
             quantification_df = self._mask_quantification(quantification_df, rank_mask)
 
         return identification_df, quantification_df
@@ -956,10 +1037,11 @@ class PtmSummarisationPrep(SummarisationPrep):
             left_on="peptide",
             right_index=True,
         ).drop(columns="peptide")
+        quantification_df.index = labelled_ptm_df.index
 
-        # make rank mask
+        # Rank the peptidoforms of each site, the rows the site is summarised from.
         if self.rank_tuple:
-            rank_mask = self._make_rank_mask()
+            rank_mask = self._make_rank_mask(labelled_ptm_df, quantification_df, "protein_site")
             quantification_df = self._mask_quantification(quantification_df, rank_mask)
 
         return labelled_ptm_df, quantification_df

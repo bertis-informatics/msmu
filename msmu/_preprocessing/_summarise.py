@@ -269,6 +269,7 @@ def to_protein(
     rank_method: Literal["median_intensity", "total_intensity", "max_intensity", "mean_intensity"] = "median_intensity",
     calculate_q: bool = True,
     shared_peptide: Literal["discard", "keep"] = "discard",
+    n_jobs: int = 1,
 ) -> md.MuData:
     """Summarize peptide-level data to protein-level data. By default, uses every `unique` peptide (`shared_peptide="discard"`) per `protein_group` for quantification aggregation with median; `top_n` with `rank_method` restricts the rollup to the top-ranked peptides.
 
@@ -280,6 +281,7 @@ def to_protein(
         rank_method: Method to rank features when selecting `top_n`. Defaults to `"median_intensity"`.
         calculate_q: Whether to calculate q-values. Defaults to `True`.
         shared_peptide: `"discard"` rolls up the `unique` peptides only, so every protein row is a group with evidence of its own. `"keep"` rolls up every `protein_group`, the shared peptides as rows of their own named by their group string (parsimony's `A,B;C`, an engine's `P1;P2`). Both carry `peptide_type` into the protein `.var`, so a `"keep"` result can still be reduced to the unique rows with [`filter`][msmu.pp.filter]. Defaults to `"discard"`.
+        n_jobs: Number of worker processes for `"median_polish"` and `"directlfq"`, which roll up each protein group separately. The result does not depend on it. Defaults to `1`.
 
     Returns:
         `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`.
@@ -335,6 +337,7 @@ def to_protein(
         agg_method=agg_method,
         score_method=score_method,
         protein_col=_protein_col,
+        n_jobs=n_jobs,
     )
 
     # Aggregate identification
@@ -371,6 +374,7 @@ def to_ptm(
     top_n: int | None = None,
     rank_method: Literal["median_intensity", "total_intensity", "max_intensity", "mean_intensity"] = "median_intensity",
     multisite: Multisite = "combination",
+    n_jobs: int = 1,
 ) -> md.MuData:
     """Summarize peptide-level data to PTM-level data.
 
@@ -406,6 +410,7 @@ def to_ptm(
             instead -- copied, not divided -- so a site pools singly and multiply modified
             peptidoforms and one measurement can reach several sites. Peptidoforms differing only in
             other modifications or missed cleavages share a feature either way.
+        n_jobs: Number of worker processes for `"median_polish"` and `"directlfq"`, which roll up each site separately. The result does not depend on it. Defaults to `1`.
 
     Returns:
         MuData: `MuData` object containing PTM-level data.
@@ -462,6 +467,7 @@ def to_ptm(
         identification_df=identification_df,
         quantification_df=quantification_df,
         agg_method=agg_method,
+        n_jobs=n_jobs,
     )
 
     # Aggregate identification and quantification data
