@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 from typing import Literal
@@ -16,7 +16,7 @@ import polars as pl
 from ..logging_utils import get_logger
 from .._core._blockdiag import SparseQuantFrame
 from .._core._sources import is_url, open_source
-from .._core._tabular import read_delimited
+from .._core._tabular import read_delimited, read_delimited_header
 from .._utils._anndata import ACCESSION_COLUMN_PREFERENCE, DECOY_COLUMN
 from .._utils.fasta import add_decoy_prefix
 from .._utils.peptide import (
@@ -144,7 +144,34 @@ class SearchResultDataFrameConverter:
             raise ValueError("file_path should be a Path object, or DataFrame.")
 
     @staticmethod
-    def _read_file(file_path: str | Path):
+    def _suffix(file_path: str | Path) -> str:
+        return Path(urlsplit(file_path).path if is_url(file_path) else file_path).suffix.lower()
+
+    @classmethod
+    def _read_header(cls, file_path: str | Path | pd.DataFrame) -> list[str]:
+        """A source's column names, as :meth:`_read_file` names them, without reading its rows."""
+        if isinstance(file_path, pd.DataFrame):
+            return [str(column) for column in file_path.columns]
+        suffix = cls._suffix(file_path)
+        with open_source(file_path) as source:
+            if suffix == ".csv":
+                return read_delimited_header(source, separator=",")
+            if suffix in (".tsv", ".tab", ".psm", ".txt"):
+                return read_delimited_header(source, separator="\t")
+            if suffix == ".parquet":
+                return pl.read_parquet_schema(source).names()
+        raise ValueError(f"Unknown file type: {suffix}")
+
+    def header(self, file_paths: list[str | Path | pd.DataFrame]) -> list[str]:
+        """The merged table's column names, in the order :meth:`convert` gives them: each source's
+        header in turn, a name already seen kept where it first appeared."""
+        names: dict[str, None] = {}
+        for file_path in file_paths:
+            names.update(dict.fromkeys(self._read_header(self._convert_to_path(file_path))))
+        return list(names)
+
+    @classmethod
+    def _read_file(cls, file_path: str | Path, columns: Collection[str] | None = None):
         """Read a source into a polars DataFrame (the reader path is polars-only).
 
         csv/tsv/parquet are read natively with polars; a DataFrame passed directly (the ``read_*``
@@ -154,24 +181,34 @@ class SearchResultDataFrameConverter:
         100 rows -- e.g., integer scans then a float -- does not hard-fail; ``null_values`` aligns
         the missing-token set with pandas through the shared text reader.
 
+        ``columns`` reads only the source's columns among them, in the source's order; a name the
+        source does not have is skipped (a multi-file input may lack an optional column in one file).
+
         Returns a tuple of the file path (``None`` for a DataFrame input) and the polars frame.
         """
+        if columns is not None:
+            wanted = set(columns)
+            present = [name for name in cls._read_header(file_path) if name in wanted]
         if isinstance(file_path, pd.DataFrame):
+            if columns is not None:
+                file_path = file_path.loc[:, [column for column in file_path.columns if str(column) in wanted]]
             return None, pl.from_pandas(file_path)
 
-        suffix = Path(urlsplit(file_path).path if is_url(file_path) else file_path).suffix.lower()
+        suffix = cls._suffix(file_path)
         with open_source(file_path) as source:
             if suffix == ".csv":
-                native_df = read_delimited(source, separator=",")
+                native_df = read_delimited(source, separator=",", columns=present if columns is not None else None)
             elif suffix in (".tsv", ".tab", ".psm", ".txt"):
-                native_df = read_delimited(source, separator="\t")
+                native_df = read_delimited(source, separator="\t", columns=present if columns is not None else None)
             elif suffix == ".parquet":
-                native_df = pl.read_parquet(source)
+                native_df = pl.read_parquet(source, columns=present if columns is not None else None)
             else:
                 raise ValueError(f"Unknown file type: {suffix}")
         return file_path, native_df
 
-    def _read_files(self, file_paths: list[Path | pd.DataFrame], max_workers: int):
+    def _read_files(
+        self, file_paths: list[Path | pd.DataFrame], max_workers: int, columns: Collection[str] | None = None
+    ):
         """Read every input with polars and merge into a single polars DataFrame.
 
         polars is internally multi-threaded, so the files are read in-process (no ProcessPool) and
@@ -183,24 +220,34 @@ class SearchResultDataFrameConverter:
         concat: multi-file inputs with an optional column (e.g., DIA-NN with/without Decoy) merge
         instead of raising the schema-mismatch error ``vertical_relaxed`` would.
         """
-        results = [self.__class__._read_file(fp) for fp in file_paths]
+        if columns is None:
+            # A subclass's _read_file (MaxQuant's) may take the path alone.
+            results = [self.__class__._read_file(fp) for fp in file_paths]
+        else:
+            results = [self.__class__._read_file(fp, columns) for fp in file_paths]
         frames = [result[1] for result in results]
         merged_df = pl.concat(frames, how="diagonal_relaxed") if len(frames) > 1 else frames[0]
         merged_file_path = [result[0] for result in results if result[0] is not None]
         return merged_file_path, merged_df
 
-    def convert(self, file_paths: list[str | Path | pd.DataFrame], max_workers: int = 4):
+    def convert(
+        self,
+        file_paths: list[str | Path | pd.DataFrame],
+        max_workers: int = 4,
+        columns: Collection[str] | None = None,
+    ):
         """Read a list of file paths (or DataFrames) into a single merged polars DataFrame.
 
         Parameters:
             file_paths: file paths or DataFrames to read and merge.
             max_workers: accepted for API compatibility; unused (polars parallelises internally).
+            columns: read only these columns (those a source has); ``None`` reads every column.
 
         Returns:
             A tuple of the merged file path(s) and the merged polars DataFrame.
         """
         file_paths_ = [self._convert_to_path(fp) for fp in file_paths]
-        merged_file_path, merged_df = self._read_files(file_paths=file_paths_, max_workers=max_workers)
+        merged_file_path, merged_df = self._read_files(file_paths=file_paths_, max_workers=max_workers, columns=columns)
         merged_file_path = [self._convert_to_string(fp) for fp in merged_file_path]
 
         logger.debug("Files imported and merged into DataFrame with shape %s.", merged_df.shape)

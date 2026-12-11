@@ -98,6 +98,11 @@ from git tags via setuptools-scm.
 - **`read` and `read_diann` number the runs without sorting every row.** The sample order comes
   from hashing the run names and sorting only the distinct ones, about 4 s faster on a
   2.8-million-row DIA-NN report; the order is unchanged.
+- **`read` reads only the columns its rule looks at.** The rule is chosen from the table's header,
+  then the table is read with the columns the rule names, the TMT channels in it and the
+  `extra_columns` asked for, and no others: 12 of a DIA-NN report's 71. On a 2.8-million-row
+  report the peak memory falls from about 3.0 to 2.1 GiB (parquet) and from 4.1 to 2.7 GiB (TSV);
+  the result is unchanged.
 - **Copying a `MuData` no longer rebuilds its bookkeeping.** Processing calls copy the parts as
   they are, and the calls that add or replace a modality rebuild it themselves. Large DIA
   pipelines run much faster.
