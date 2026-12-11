@@ -97,6 +97,8 @@ In TMT studies, PSMs with low precursor isolation purity may be excluded prior t
 
 Note that filtering by `top_n` or `purity_threshold` affects quantification aggregation only and does not modify identification feature aggregation.
 
+`top_n` ranks the features that pass `purity_threshold`, so a masked PSM never takes a place. Features tied in score are ordered by `PEP` (lower first) and then by their order in the table, so each group keeps exactly `n` features when it has that many observed; a feature with no observed value is not ranked.
+
 ```python
 mdata = mm.pp.to_peptide(
     mdata,
@@ -139,6 +141,7 @@ As in peptide-level aggregation, protein group level `PEP` and `q-value` are com
 By default every unique peptide of a protein group contributes to quantification. Set `top_n` (e.g., `top_n=3`, ranked by `median_intensity`) to restrict the rollup to the top-ranked peptides; note that the ranking skips missing values, so it favors peptides observed in few samples.
 
 Beyond the column-wise reductions, [`to_protein`](../reference/pp/to_protein.md) also accepts the matrix rollups `median_polish` and `directlfq`, which estimate a per-sample protein profile from the whole peptide-by-sample block while accounting for per-peptide response factors (see [Aggregation methods](#aggregation_methods)). Both require log2-transformed input, so run [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) first. Leave `top_n=None` with them so that all peptides inform the estimate.
+Each protein group is rolled up on its own, so `n_jobs` (e.g., `n_jobs=4`) spreads the groups over worker processes; the result does not depend on it. Worker processes are started by re-importing the calling script on macOS and Windows, so a `.py` script that sets `n_jobs` needs its code under `if __name__ == "__main__":` (a notebook does not).
 
 ```python
 # Infer protein group from mdata (containing peptide modality)
@@ -152,6 +155,7 @@ mdata = mm.pp.to_protein(
     rank_method="median_intensity",  # default
     layer=None,                     # default; read from .X, or name a layer to summarize instead
     calculate_q=True,               # default; set False to skip protein-level PEP/q-value
+    n_jobs=1,                       # default; worker processes for median_polish / directlfq
     )
 ```
 
