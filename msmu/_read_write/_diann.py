@@ -98,7 +98,9 @@ class DiannReader(SearchResultReader):
 
         # Each row is a distinct feature; place its value in its run column. 0/NaN are treated as
         # absent (matching the historical dense pivot's replace(0, np.nan)).
-        sample_index, run_codes = np.unique(runs, return_inverse=True)
+        # factorize hashes the runs, then sorts only the distinct names; np.unique sorted every row's
+        # string, seconds on a multi-million-row report. Same order and codes.
+        run_codes, sample_index = pd.factorize(runs, sort=True)
         observed = np.isfinite(values) & (values != 0)
         row = np.arange(len(features))[observed]
         col = run_codes[observed]
