@@ -866,6 +866,7 @@ def test_read_logs_first_command(monkeypatch):
 
     stub_curation = _curation()
     monkeypatch.setattr(rr.SearchResultDataFrameConverter, "convert", _dummy_convert)
+    monkeypatch.setattr(rr.SearchResultDataFrameConverter, "header", lambda self, file_paths: [])
     # The provenance record is the point here; no APB package is needed to make it.
     monkeypatch.setattr(rr, "packaged_software", lambda: ["diann"])
     monkeypatch.setattr(rr, "apb_curation", lambda *args, **kwargs: stub_curation)

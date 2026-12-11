@@ -105,16 +105,19 @@ def read(
     """
     _check_software_is_known(software)
     identification_files = _as_file_list(identification_file)
-    identification_file_, identification_df_ = SearchResultDataFrameConverter().convert(identification_files)
+    converter = SearchResultDataFrameConverter()
+    # The rule is chosen from the header alone, so the table is then read with only the columns the
+    # rule looks at (and the extra columns asked for): a DIA-NN report has ~70 columns, ~12 used.
+    header = converter.header(identification_files)
 
-    curation = local_curation(software, identification_df_.columns, version=version)
+    curation = local_curation(software, header, version=version)
     if curation is None:
         try:
-            curation = apb_curation(software, identification_df_.columns, version=version)
+            curation = apb_curation(software, header, version=version)
         except ValueError as error:
             # msmu ships documents for this software, and none fits the table: say why each does
             # not, rather than that APB has no rule for it.
-            misfits = shipped_documents_misfit(software, identification_df_.columns, version=version)
+            misfits = shipped_documents_misfit(software, header, version=version)
             if not misfits:
                 raise
             reasons = "; ".join(f"{document}: {reason}" for document, reason in misfits.items())
@@ -127,6 +130,19 @@ def read(
         curation.rule_path,
         curation.software_version_pattern,
     )
+
+    # Reporter-ion channels inside the identification table (MaxQuant, FragPipe) come from a channel
+    # document of the same software that declares no feature key; they are read with the table.
+    embedded = None
+    if quantification_file is None:
+        embedded = local_quantity_curation(software, header, version=version)
+        if embedded is not None and embedded.feature_key:
+            embedded = None
+    columns = curation.raw_columns() | set(extra_columns or ())
+    if embedded is not None:
+        columns |= embedded.raw_columns()
+    identification_file_, identification_df_ = converter.convert(identification_files, columns=columns)
+    logger.debug("Read %d of the table's %d columns.", len(identification_df_.columns), len(header))
 
     quantification_file_, quantification_df_, quantity = None, None, None
     if quantification_file is not None:
@@ -142,13 +158,9 @@ def read(
                 "leave quantification_file out"
             )
         logger.info("Quantity table read with rule %s at level %s", quantity.rule_path, quantity.level)
-    else:
-        # Reporter-ion channels inside the identification table (MaxQuant, FragPipe) come from a
-        # channel document of the same software that declares no feature key.
-        embedded = local_quantity_curation(software, identification_df_.columns, version=version)
-        if embedded is not None and not embedded.feature_key:
-            quantification_file_, quantification_df_, quantity = identification_file_, identification_df_, embedded
-            logger.info("Quantity columns read from the identification table with rule %s", embedded.rule_path)
+    elif embedded is not None:
+        quantification_file_, quantification_df_, quantity = identification_file_, identification_df_, embedded
+        logger.info("Quantity columns read from the identification table with rule %s", embedded.rule_path)
 
     mdata = CuratedLongReader(
         identification_file=identification_file_,
