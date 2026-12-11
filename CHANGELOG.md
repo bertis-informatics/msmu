@@ -49,6 +49,13 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **DIA-NN's `q_value` is its `Global.Q.Value`.** `read` and `read_diann` took `Lib.Q.Value`
+  whenever it held a non-zero value (match-between-runs); DIA-NN now recommends filtering on
+  `Q.Value`, `Global.Q.Value` and `Global.PG.Q.Value`, and its library q-value is no longer among
+  the recommended filters. A report cut at `Lib.Q.Value <= 0.01` gave a `q_value < 0.01` filter
+  nothing to remove; on the tutorial's report it now removes 45 of 5069 precursors.
+  `Lib.Q.Value` is read only when `Global.Q.Value` holds no value, then the run-specific
+  `Q.Value`. For the protein-group q-value, carry `Global.PG.Q.Value` with `extra_columns`.
 - **apb-catalog is a dependency.** `read` reads DIA-NN, Spectronaut and the other
   engines apb2 packages rules for without an extra; the `msmu[apb]` extra is gone.
 - **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,

@@ -567,14 +567,19 @@ def _retention_time(resolver: _Resolver) -> tuple[str | None, str | None]:
 
 
 def _q_value_candidates(resolver: _Resolver) -> tuple[str, ...]:
-    """Raw q-value columns in priority order: the library q-value, then the identification q-value
-    as a feature column, then as a layer. The reader takes the first that holds any value."""
+    """Raw q-value columns in priority order: the identification q-value as a feature column (an
+    experiment-wide q-value, DIA-NN's ``Global.Q.Value``), then the library q-value, then the
+    identification q-value as a layer (run-specific). The reader takes the first that holds any value.
+
+    The experiment-wide q-value comes before the library's: DIA-NN recommends filtering on
+    ``Global.Q.Value`` since 2.5.0 (its library q-value, ``Lib.Q.Value``, is no longer among the
+    recommended filters), and a report is often already cut at ``Lib.Q.Value <= 0.01``."""
     candidates: list[str] = []
     for candidate in (
+        resolver.first_raw_for((CATALOG_SET_ENTRAPMENT, "q_value", "var"), (CATALOG_SET_CONFIDENCE, "q_value", "var")),
         resolver.first_raw_for(
             (CATALOG_SET_ENTRAPMENT, "library_q_value", "var"), (CATALOG_SET_CONFIDENCE, "library_q_value", "var")
         ),
-        resolver.first_raw_for((CATALOG_SET_ENTRAPMENT, "q_value", "var"), (CATALOG_SET_CONFIDENCE, "q_value", "var")),
         resolver.raw_for(CATALOG_SET_CONFIDENCE, "q_value", "layers"),
     ):
         if candidate is not None and candidate not in candidates:

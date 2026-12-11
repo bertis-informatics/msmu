@@ -8,6 +8,10 @@ import scipy.sparse as sp
 from ._base_reader import SearchResultReader, SearchResultSettings
 from .._core._blockdiag import SparseQuantFrame
 from .._utils.fasta import parse_uniprot_accession_group
+from ._curated_reader import select_q_value_column
+
+# DIA-NN's precursor q-values in the order the reader takes them, as `read`'s rule curation orders them.
+DIANN_Q_VALUE_CANDIDATES: tuple[str, ...] = ("Global.Q.Value", "Lib.Q.Value", "Q.Value")
 
 
 class DiannReader(SearchResultReader):
@@ -52,22 +56,18 @@ class DiannReader(SearchResultReader):
 
         self.used_feature_cols.remove("scan_num")
 
-        self._mbr: bool | None = None
+        # The raw column read as q_value; chosen from the table in _make_needed_columns_for_identification.
+        self._q_value_source: str = "Global.Q.Value"
 
     @property
     def _feature_rename_dict(self):
-        if self._mbr:
-            q_value_prefix = "Lib"
-        else:
-            q_value_prefix = "Global"
-
         rename_dict = {
             "Modified.Sequence": "peptide",
             "Stripped.Sequence": "stripped_peptide",
             "Run": "filename",
             "Precursor.Charge": "charge",
             "Decoy": "decoy",
-            f"{q_value_prefix}.Q.Value": "q_value",
+            self._q_value_source: "q_value",
             "RT": "rt",
             # "Precursor.Mass": "calcmass",
         }
@@ -131,14 +131,16 @@ class DiannReader(SearchResultReader):
                 f"{repeated_rows.height} rows repeat a run and precursor (runs: {repeated_runs}); a run must be in "
                 f"one file only. Files read: {self.search_settings.identification_file}"
             )
-        # The mbr flag is computed on the polars frame (it selects the q-value column to rename).
-        # Cast Lib.Q.Value before summing: a non-MBR run can leave it entirely empty, which polars
-        # types as String (nothing to infer) and would crash .sum(); cast-to-float sums all-null to
-        # 0 -> mbr False, matching pandas.
-        self._mbr = identification_df.select(pl.col("Lib.Q.Value").cast(pl.Float64, strict=False).sum()).item() != 0
+        # The q-value column, chosen as `read` chooses it: DIA-NN's experiment-wide Global.Q.Value, which
+        # DIA-NN recommends filtering on, else the library's Lib.Q.Value, else the run-specific Q.Value.
+        # The candidates are cast to float before summing: a non-MBR run can leave Lib.Q.Value entirely
+        # empty, which polars types as String.
+        q_value_source = select_q_value_column(identification_df, DIANN_Q_VALUE_CANDIDATES)
+        if q_value_source is None:
+            raise ValueError(f"The DIA-NN report has none of the q-value columns {list(DIANN_Q_VALUE_CANDIDATES)}.")
+        self._q_value_source = q_value_source
         # DIA-NN reports decoys only when run with --report-decoys.
         has_decoy_column = "Decoy" in identification_df.columns
-        q_value_source = "Lib.Q.Value" if self._mbr else "Global.Q.Value"
 
         # An empty Protein.Ids cell (a tsv report) is null: it stays null in proteins and counts as no
         # contaminant, as the rule document reads it.

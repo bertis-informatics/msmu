@@ -648,7 +648,7 @@ def test_apb_curation_resolves_diann_columns_by_meaning():
         "PEP": "PEP",
         "rt": "RT",
     }
-    assert curation.q_value_candidates == ("Lib.Q.Value", "Global.Q.Value", "Q.Value")
+    assert curation.q_value_candidates == ("Global.Q.Value", "Lib.Q.Value", "Q.Value")
     assert curation.intensity_column == "Precursor.Quantity"
     assert curation.missing_at_or_below == 0.0
     assert curation.missing_sentinels == ()
