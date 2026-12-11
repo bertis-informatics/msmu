@@ -48,7 +48,21 @@ __all__ = [
     "sparse_apply_elementwise",
     "aggregate_features_by_group",
     "SparseQuantFrame",
+    "require_quantification",
 ]
+
+
+def require_quantification(matrix, context: str):
+    """Return ``matrix``, or refuse a modality without quantification (``.X is None``).
+
+    A modality of identifications only keeps ``.X`` as ``None``; a step that needs intensities says so
+    here instead of failing on ``None`` further down -- or, worse, replacing it with a matrix of NaN.
+    """
+    if matrix is None:
+        raise ValueError(
+            f"{context} needs quantification values, but the modality has none (.X is None: identifications only)."
+        )
+    return matrix
 
 
 @dataclass
@@ -167,7 +181,7 @@ def to_dense_df(adata, layer: str | None = None) -> pd.DataFrame:
     Returns:
         ``(obs x var)`` DataFrame, NaN for absent cells.
     """
-    matrix = adata.X if layer is None else adata.layers[layer]
+    matrix = require_quantification(adata.X if layer is None else adata.layers[layer], "This step")
     if sp.issparse(matrix):
         # dense_block already returns float64 with NaN for absent cells; keep that (do not re-cast to
         # matrix.dtype) so the sparse and dense branches return the same dtype, and so a non-float .X

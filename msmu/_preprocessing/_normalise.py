@@ -7,7 +7,13 @@ import numpy as np
 from .._utils._anndata import _get_target_feature_mask, _replace_target_columns
 from .._utils._mudata import copy_mudata, get_anndata_mod
 from .._core._provenance import log_provenance
-from .._core._blockdiag import dense_block, is_sparse, sparse_apply_elementwise, to_observed_sparse
+from .._core._blockdiag import (
+    dense_block,
+    is_sparse,
+    require_quantification,
+    sparse_apply_elementwise,
+    to_observed_sparse,
+)
 import pandas as pd
 from ._normalisation import UnsharedSamplePairsError
 from ..logging_utils import get_logger
@@ -37,7 +43,7 @@ def log2_transform(
     adata = get_anndata_mod(mdata, modality)
 
     if layer is None:
-        raw_arr = adata.X
+        raw_arr = require_quantification(adata.X, "log2_transform")
     else:
         raw_arr = adata.layers[layer]
 
@@ -74,7 +80,7 @@ def scale_data(
     adata = get_anndata_mod(mdata, modality)
 
     if layer is None:
-        raw_arr: np.ndarray = adata.X
+        raw_arr: np.ndarray = require_quantification(adata.X, "scale_data")
     else:
         raw_arr: np.ndarray = adata.layers[layer]
 
@@ -182,7 +188,7 @@ def normalise(
     norm_cls: Normalisation = Normalisation(method=method, axis=axis)
 
     if layer is None:
-        raw_arr: np.ndarray = adata.X
+        raw_arr: np.ndarray = require_quantification(adata.X, "normalise")
     else:
         raw_arr: np.ndarray = adata.layers[layer]
 

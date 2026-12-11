@@ -120,6 +120,11 @@ from git tags via setuptools-scm.
   `.X` of `None` (a PSM table of identifications only) failed in `AnnData.to_df()`; the rollups now
   aggregate the identifications (PEP, q-value, counts) and leave `.X` as `None`. `top_n` says that
   it needs a quantification to rank by.
+- **Steps that need intensities refuse a modality without quantification.** `log2_transform`,
+  `normalize`, `scale_data`, `correct_batch_effect`, `calculate_missingness`, `collapse_obs` and
+  the tools and plots that read `.X` raise a `ValueError` saying `.X is None`, instead of an
+  `AttributeError` or "Must pass 2-d input". `log2_transform` no longer replaces a `None` `.X`
+  with a matrix of NaN.
 - **`agg_method="sum"` leaves a group with no observed value `NaN`.** It reported 0, which a log2
   transform turned into `-inf` and which otherwise read as a measured intensity. This changes the
   result of `sum` rollups wherever a group is missing in a sample.

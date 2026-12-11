@@ -118,3 +118,48 @@ def test_to_ptm_builds_sites_from_identifications_when_x_is_none():
     assert site.X is None
     assert list(site.var_names) == ["P1|S8"]
     assert site.var.loc["P1|S8", "count_psm"] == 3
+
+
+def _protein_mdata_without_quantification() -> MuData:
+    var = pd.DataFrame({"count_psm": [1, 2, 3]}, index=["P1", "P2", "P3"])
+    obs = pd.DataFrame(
+        {"condition": ["a", "a", "b", "b"], "batch": ["x", "y", "x", "y"]}, index=["s1", "s2", "s3", "s4"]
+    )
+    mdata = MuData({"protein": AnnData(X=None, obs=obs, var=var)})
+    mdata.obs["condition"] = obs["condition"]
+    mdata.obs["batch"] = obs["batch"]
+    return mdata
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        lambda m: mm.pp.log2_transform(m, modality="protein"),
+        lambda m: mm.pp.normalize(m, modality="protein", method="median"),
+        lambda m: mm.pp.scale_data(m, modality="protein"),
+        lambda m: mm.pp.correct_batch_effect(m, modality="protein", method="median_center", category="batch"),
+        lambda m: mm.pp.calculate_missingness(m, modality="protein"),
+        lambda m: mm.pp.collapse_obs(m, sample_key="condition"),
+        lambda m: mm.tl.pca(m, modality="protein"),
+        lambda m: mm.tl.run_de(m, modality="protein", category="condition", ctrl="a", expr="b"),
+        lambda m: mm.pl.plot_intensity(m, modality="protein", groupby="condition"),
+    ],
+    ids=[
+        "log2_transform",
+        "normalize",
+        "scale_data",
+        "correct_batch_effect",
+        "calculate_missingness",
+        "collapse_obs",
+        "pca",
+        "run_de",
+        "plot_intensity",
+    ],
+)
+def test_steps_that_need_intensities_say_the_modality_has_none(step):
+    mdata = _protein_mdata_without_quantification()
+
+    with pytest.raises(ValueError, match=r"\.X is None"):
+        step(mdata)
+
+    assert mdata["protein"].X is None  # left as it was, not filled with NaN

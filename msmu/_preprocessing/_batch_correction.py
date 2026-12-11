@@ -8,7 +8,7 @@ import statsmodels.api as sm
 from .._utils._anndata import _drop_decoy_features, _get_target_feature_mask, _replace_target_columns
 from .._utils._mudata import copy_mudata, get_anndata_mod, get_mudata
 from .._core._provenance import log_provenance
-from .._core._blockdiag import dense_block, is_sparse, to_observed_sparse
+from .._core._blockdiag import dense_block, is_sparse, require_quantification, to_observed_sparse
 from ..logging_utils import get_logger
 
 logger = get_logger(__name__)
@@ -87,7 +87,7 @@ def correct_batch_effect(
     """
     mdata = copy_mudata(mdata)
     adata = get_anndata_mod(mdata, modality)
-    input_arr = adata.X if layer is None else adata.layers[layer]
+    input_arr = require_quantification(adata.X, "correct_batch_effect") if layer is None else adata.layers[layer]
     input_was_sparse = is_sparse(input_arr)
     input_dtype = input_arr.dtype if input_was_sparse else None
 

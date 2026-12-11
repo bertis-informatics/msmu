@@ -9,7 +9,7 @@ import scipy.sparse as sp
 
 from .._utils._mudata import get_anndata_mod
 from .._core._provenance import log_provenance
-from .._core._blockdiag import dense_block, is_sparse
+from .._core._blockdiag import dense_block, is_sparse, require_quantification
 from ..logging_utils import get_logger
 
 logger = get_logger(__name__)
@@ -185,7 +185,7 @@ def _collapse_anndata_obs(
     agg_function,
     layer: str | None,
 ) -> ad.AnnData:
-    raw_arr = adata.X if layer is None else adata.layers[layer]
+    raw_arr = require_quantification(adata.X, "collapse_obs") if layer is None else adata.layers[layer]
 
     group_values = adata.obs[sample_key].to_numpy()
     unique_samples, group_row_indices = _ordered_groupby_indices(group_values)
