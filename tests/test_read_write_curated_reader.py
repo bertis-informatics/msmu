@@ -708,6 +708,63 @@ def test_apb_maxquant_evidence_carries_no_engine_protein_group():
     assert "engine_protein_group" not in curation.identification
 
 
+def _alphadia_precursors(tmp_path: Path) -> Path:
+    """A two-run AlphaDIA 2.x ``precursors.parquet`` with the columns apb2's rule declares."""
+    rows = 4
+    frame = pl.DataFrame(
+        {
+            "raw.name": ["runA", "runA", "runB", "runB"],
+            "pg.master_protein": ["P1", "P2", "P1", "P2"],
+            "precursor.intensity": [1e5, 2e5, 1.1e5, 2.1e5],
+            "precursor.qval": [0.001] * rows,
+            "precursor.proba": [0.01] * rows,
+            # seconds, as AlphaDIA writes them: 30.5 and 60.1 minutes
+            "precursor.rt.observed": [1830.0, 3606.0, 1834.2, 3610.2],
+            "precursor.rt.calibrated": [1825.0, 3600.0, 1825.0, 3600.0],
+            "precursor.rt.library": [30.0, 60.0, 30.0, 60.0],
+            "precursor.rt.fwhm": [3.0] * rows,
+            "precursor.mz.observed": [500.0] * rows,
+            "precursor.mobility.observed": [0.0] * rows,
+            "precursor.sequence": ["PEPTIDEK", "AAAK", "PEPTIDEK", "AAAK"],
+            "precursor.charge": [2] * rows,
+            "precursor.mods": [""] * rows,
+            "precursor.mod_sites": [""] * rows,
+            "pg.genes": ["G1", "G2", "G1", "G2"],
+            "pg.proteins": ["P1", "P2", "P1", "P2"],
+            "pg.name": ["P1", "P2", "P1", "P2"],
+            "precursor.decoy": [0] * rows,
+            "pg.intensity": [1e6] * rows,
+            "pg.qval": [0.001] * rows,
+        }
+    )
+    path = tmp_path / "precursors.parquet"
+    frame.write_parquet(path)
+    return path
+
+
+def test_apb_curation_reads_a_retention_time_in_seconds_as_seconds(tmp_path):
+    """apb-catalog records AlphaDIA's ``precursor.rt.observed`` in seconds; msmu's ``rt`` is in
+    minutes, so the column goes to the seconds key the reader divides by 60."""
+    from msmu._read_write._apb_curation import apb_curation
+    from msmu._read_write._curation import RT_SECONDS
+
+    header = pl.scan_parquet(_alphadia_precursors(tmp_path)).collect_schema().names()
+    curation = apb_curation("alphadia", header, version="2.0")
+
+    assert curation.identification[RT_SECONDS] == "precursor.rt.observed"
+    assert "rt" not in curation.identification
+
+
+def test_read_converts_alphadia_seconds_to_minutes(tmp_path):
+    import msmu as mm
+
+    mdata = mm.read(_alphadia_precursors(tmp_path), software="alphadia", version="2.0")
+
+    rt = mdata["psm"].var.set_index(["filename", "peptide"])["rt"]
+    assert rt[("runA", "PEPTIDEK")] == pytest.approx(30.5)
+    assert rt[("runB", "AAAK")] == pytest.approx(60.17)
+
+
 def _assert_same_values(left: pd.Series, right: pd.Series, column: str) -> None:
     if pd.api.types.is_numeric_dtype(left) and pd.api.types.is_numeric_dtype(right):
         assert np.allclose(left.to_numpy(dtype=float), right.to_numpy(dtype=float), equal_nan=True), column

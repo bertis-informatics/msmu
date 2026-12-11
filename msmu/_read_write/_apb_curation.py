@@ -194,6 +194,21 @@ class _CatalogNames:
         self.used: list[str] = []
 
     def name_for(self, set_name: str, key: str, slot: str) -> str | None:
+        rows = self._entries(set_name, key, slot)
+        if rows is None:
+            return None
+        self.used.append(str(rows["entry_id"][0]))
+        return str(rows["name"][0])
+
+    def unit_for(self, set_name: str, key: str, slot: str) -> str | None:
+        rows = self._entries(set_name, key, slot)
+        if rows is None or "qualifier.unit" not in rows.columns:
+            return None
+        unit = rows["qualifier.unit"][0]
+        return None if unit is None else str(unit)
+
+    def _entries(self, set_name: str, key: str, slot: str) -> pl.DataFrame | None:
+        """The catalog rows for one meaning, the minute entry first where a slot has several."""
         rows = self._rows.filter((pl.col("set") == set_name) & (pl.col("key") == key) & (pl.col("slot") == slot))
         if rows.height == 0:
             return None
@@ -201,8 +216,7 @@ class _CatalogNames:
             minutes = rows.filter(pl.col("qualifier.unit") == "minute")
             if minutes.height > 0:
                 rows = minutes
-        self.used.append(str(rows["entry_id"][0]))
-        return str(rows["name"][0])
+        return rows
 
 
 # --- The provider ---------------------------------------------------------------------------------

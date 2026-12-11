@@ -135,6 +135,10 @@ class _DeclaredNames:
             self.used.append(name)
         return name
 
+    def unit_for(self, set_name: str, key: str, slot: str) -> str | None:
+        # A rule msmu ships names its retention time ``rt`` (minutes) or ``rt_seconds``.
+        return None
+
     def _lookup(self, set_name: str, key: str, slot: str) -> str | None:
         declared = self._layers if slot == "layers" else self._columns
         if set_name == CATALOG_SET_APB and slot == "var":

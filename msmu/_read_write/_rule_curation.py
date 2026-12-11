@@ -395,6 +395,11 @@ class Names(Protocol):
 
     def name_for(self, set_name: str, key: str, slot: str) -> str | None: ...
 
+    def unit_for(self, set_name: str, key: str, slot: str) -> str | None:
+        """The catalog's ``unit`` qualifier of the entry :meth:`name_for` resolves to (``second``,
+        ``minute``, ``irt``, ``unknown``), or ``None`` where the names say nothing of a unit."""
+        ...
+
 
 @dataclass(frozen=True)
 class _Resolver:
@@ -526,11 +531,21 @@ def _identification_columns(
         log10_pep = resolver.msmu_named_raw(LOG10_PEP)
         if log10_pep is not None:
             identification[LOG10_PEP] = log10_pep
-    retention_time = resolver.first_raw_for(
-        (CATALOG_SET_CHROMATOGRAPHY, "retention_time", "layers"), (CATALOG_SET_CHROMATOGRAPHY, "retention_time", "var")
-    )
+    retention_time, retention_unit = _retention_time(resolver)
     if retention_time is not None:
-        identification["rt"] = retention_time
+        # msmu's ``rt`` is in minutes; a retention time the catalog records in seconds (AlphaDIA's
+        # ``precursor.rt.observed``) goes to the seconds key, which the reader divides by 60.
+        if retention_unit == "second":
+            identification[RT_SECONDS] = retention_time
+        else:
+            if retention_unit not in (None, "minute"):
+                logger.warning(
+                    "%s: the catalog gives the retention time %r the unit %r; rt is read as written, not as minutes",
+                    resolver.declaration.rule_path,
+                    retention_time,
+                    retention_unit,
+                )
+            identification["rt"] = retention_time
     else:
         retention_seconds = resolver.msmu_named_raw(RT_SECONDS)
         if retention_seconds is not None:
@@ -540,6 +555,15 @@ def _identification_columns(
         if raw is not None:
             identification[msmu_name] = raw
     return identification, combined, delimited
+
+
+def _retention_time(resolver: _Resolver) -> tuple[str | None, str | None]:
+    """The raw retention-time column, as a run layer or a feature column, and its catalog unit."""
+    for slot in ("layers", "var"):
+        raw = resolver.raw_for(CATALOG_SET_CHROMATOGRAPHY, "retention_time", slot)
+        if raw is not None:
+            return raw, resolver.names.unit_for(CATALOG_SET_CHROMATOGRAPHY, "retention_time", slot)
+    return None, None
 
 
 def _q_value_candidates(resolver: _Resolver) -> tuple[str, ...]:
