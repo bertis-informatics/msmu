@@ -113,9 +113,9 @@ def select_q_value_column(frame: pl.DataFrame, candidates: Sequence[str]) -> str
     """The q-value column to read: the first candidate in the table that holds any non-zero value,
     else the last candidate in the table.
 
-    DIA-NN writes its library q-value as all zeros when match-between-runs is off, so a candidate of
-    zeros yields to the next one; a table whose only candidate is all zeros (a small AlphaDIA
-    export, say) still gets that column rather than none.
+    A candidate of zeros yields to the next one (DIA-NN writes its library q-value as all zeros when
+    match-between-runs is off); a table whose only candidate is all zeros (a small AlphaDIA export,
+    say) still gets that column rather than none.
     """
     present = [candidate for candidate in candidates if candidate in frame.columns]
     if not present:

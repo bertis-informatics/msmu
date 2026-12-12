@@ -80,7 +80,9 @@ def read(
     `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy` and `contaminant` always,
     then `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,
     `score`, `q_value` when the rule names a source for them (`extra_columns` carries anything
-    else). A quantity the
+    else). `q_value` is the run-specific q-value when the table has one (DIA-NN's `Q.Value`,
+    Spectronaut's `EG.Qvalue`), else the experiment-wide or library one; DIA-NN's `Global.Q.Value`
+    and `Global.PG.Q.Value` come with `extra_columns`. A quantity the
     engine writes to a separate wide table is read with `quantification_file`, described by the
     same rule document: Sage's `tmt.tsv` becomes the `.X` of `psm` (one observation per channel,
     `TMT126`, ...), its `lfq.tsv` a `peptide` modality, as `read_sage` builds them. Reporter-ion
@@ -276,6 +278,9 @@ def read_diann(
     pivot is ``(n_precursor_obs x n_run)`` with ~one non-null per row, so only the observed cells
     are built (no dense pivot). Downstream tools handle the sparse ``.X`` transparently (absent
     cells restored as `NaN`).
+
+    `q_value` is the run-specific `Q.Value`; `Global.Q.Value`, `Global.PG.Q.Value` and the `Lib.*`
+    q-values come with `extra_columns`.
 
     Parameters:
         identification_file: Path or URL to `report.tsv`/`report.parquet`, or a list of files.

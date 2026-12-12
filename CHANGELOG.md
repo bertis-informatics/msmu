@@ -49,6 +49,15 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **DIA-NN's `q_value` is its run-specific `Q.Value`.** `read` and `read_diann` took the
+  experiment-wide `Lib.Q.Value` when it held a non-zero value (taken as match-between-runs) and
+  `Global.Q.Value` otherwise, though each row is one run's precursor. `q_value` is now that run's
+  `Q.Value` whatever the search settings; `Global.Q.Value`, `Global.PG.Q.Value` and the `Lib.*`
+  q-values are not read unless named in `extra_columns`. DIA-NN recommends filtering on `Q.Value`,
+  `Global.Q.Value` and `Global.PG.Q.Value`, so carry the global ones to filter on them as well.
+  `to_peptide` and `to_protein` calculate their q-values from `PEP` and are unchanged. Through
+  `read`, a long table's run-specific q-value now comes before an experiment-wide or library one
+  for every engine: Spectronaut 21 reads `EG.Qvalue` rather than `EG.LibraryQvalue`.
 - **apb-catalog is a dependency.** `read` reads DIA-NN, Spectronaut and the other
   engines apb2 packages rules for without an extra; the `msmu[apb]` extra is gone.
 - **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,

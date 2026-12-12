@@ -20,6 +20,7 @@ def test_diann_make_needed_columns_sets_decoy_and_lengths():
             "Precursor.Id": ["ACDK2"],
             "RT": [10.5],
             "PEP": [0.01],
+            "Q.Value": [0.005],
             "Lib.Q.Value": [0.0],
             "Global.Q.Value": [0.01],
         }
@@ -28,6 +29,9 @@ def test_diann_make_needed_columns_sets_decoy_and_lengths():
     assert out["missed_cleavages"].iloc[0] == 1
     assert out["peptide_length"].iloc[0] == 4
     assert out["decoy"].iloc[0] == 0
+    # The run-specific Q.Value, not the experiment-wide Global.Q.Value.
+    assert out["Q.Value"].iloc[0] == 0.005
+    assert "Global.Q.Value" not in out.columns
 
 
 def test_sage_make_needed_columns_for_identification():

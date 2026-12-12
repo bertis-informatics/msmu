@@ -9,6 +9,10 @@ from ._base_reader import SearchResultReader, SearchResultSettings
 from .._core._blockdiag import SparseQuantFrame
 from .._utils.fasta import parse_uniprot_accession_group
 
+# DIA-NN's run-specific precursor q-value. A row is one run's precursor, so its q_value is that run's;
+# the experiment-wide Global.Q.Value and the library's Lib.Q.Value come only with extra_columns.
+DIANN_Q_VALUE_COLUMN: str = "Q.Value"
+
 
 class DiannReader(SearchResultReader):
     """
@@ -52,22 +56,15 @@ class DiannReader(SearchResultReader):
 
         self.used_feature_cols.remove("scan_num")
 
-        self._mbr: bool | None = None
-
     @property
     def _feature_rename_dict(self):
-        if self._mbr:
-            q_value_prefix = "Lib"
-        else:
-            q_value_prefix = "Global"
-
         rename_dict = {
             "Modified.Sequence": "peptide",
             "Stripped.Sequence": "stripped_peptide",
             "Run": "filename",
             "Precursor.Charge": "charge",
             "Decoy": "decoy",
-            f"{q_value_prefix}.Q.Value": "q_value",
+            DIANN_Q_VALUE_COLUMN: "q_value",
             "RT": "rt",
             # "Precursor.Mass": "calcmass",
         }
@@ -131,14 +128,8 @@ class DiannReader(SearchResultReader):
                 f"{repeated_rows.height} rows repeat a run and precursor (runs: {repeated_runs}); a run must be in "
                 f"one file only. Files read: {self.search_settings.identification_file}"
             )
-        # The mbr flag is computed on the polars frame (it selects the q-value column to rename).
-        # Cast Lib.Q.Value before summing: a non-MBR run can leave it entirely empty, which polars
-        # types as String (nothing to infer) and would crash .sum(); cast-to-float sums all-null to
-        # 0 -> mbr False, matching pandas.
-        self._mbr = identification_df.select(pl.col("Lib.Q.Value").cast(pl.Float64, strict=False).sum()).item() != 0
         # DIA-NN reports decoys only when run with --report-decoys.
         has_decoy_column = "Decoy" in identification_df.columns
-        q_value_source = "Lib.Q.Value" if self._mbr else "Global.Q.Value"
 
         # An empty Protein.Ids cell (a tsv report) is null: it stays null in proteins and counts as no
         # contaminant, as the rule document reads it.
@@ -167,7 +158,7 @@ class DiannReader(SearchResultReader):
             pl.col("Precursor.Charge").cast(pl.Int64, strict=False),  # -> charge
             pl.col("RT"),  # -> rt
             pl.col("Precursor.Id"),  # for _make_unique_index (dropped at subset)
-            pl.col(q_value_source),  # -> q_value
+            pl.col(DIANN_Q_VALUE_COLUMN),  # -> q_value
         ]
         if has_decoy_column:
             exprs.append(pl.col("Decoy"))  # -> decoy
