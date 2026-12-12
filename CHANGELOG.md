@@ -130,6 +130,24 @@ from git tags via setuptools-scm.
 
 ### Fixed
 
+- **`to_peptide`, `to_protein` and `to_ptm` summarise a modality without quantification.** A
+  `.X` of `None` (a PSM table of identifications only) failed in `AnnData.to_df()`; the rollups now
+  aggregate the identifications (PEP, q-value, counts) and leave `.X` as `None`. `top_n` says that
+  it needs a quantification to rank by.
+- **Steps that need intensities refuse a modality without quantification.** `log2_transform`,
+  `normalize`, `scale_data`, `correct_batch_effect`, `calculate_missingness`, `collapse_obs` and
+  the tools and plots that read `.X` raise a `ValueError` saying `.X is None`, instead of an
+  `AttributeError` or "Must pass 2-d input". `log2_transform` no longer replaces a `None` `.X`
+  with a matrix of NaN.
+- **`plot_id` and `plot_var` count identifications without quantification.** A modality whose
+  `.X` is `None` is counted from its annotation, as one with no observed value already was.
+- **`agg_method="sum"` leaves a group with no observed value `NaN`.** It reported 0, which a log2
+  transform turned into `-inf` and which otherwise read as a measured intensity. This changes the
+  result of `sum` rollups wherever a group is missing in a sample.
+- **`to_peptide` keeps the absent cells of an existing sparse peptide quantification missing**
+  instead of reading them as 0.
+- **`to_peptide` and `to_ptm` raise a `ValueError` / `KeyError` that names the problem** for an
+  empty `.var` or a missing `protein_info`, instead of a bare `RuntimeError`.
 - **`read_maxquant(label="tmt")` reads 0-based reporter columns.** MaxQuant before 1.6.3.3 numbers
   `Reporter intensity corrected` from 0; every channel was shifted by one label and the last kept
   its column name. The columns are named in the order of their number, as the rule document reads

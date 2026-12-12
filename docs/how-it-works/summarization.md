@@ -20,6 +20,9 @@ The summarization process generally involves:
 The `agg_method` argument selects how quantification values are combined. Two families are available.
 
 **Column-wise reductions** — `median` (default), `mean`, and `sum` collapse each sample's features independently. They make no assumption about the relationship between features and are available at every level ([`to_peptide`](../reference/pp/to_peptide.md), [`to_protein`](../reference/pp/to_protein.md), [`to_ptm`](../reference/pp/to_ptm.md)).
+A group with no observed value in a sample is `NaN` under every method, `sum` included: a sum over no observation is a missing value, not an intensity of 0.
+
+**Without quantification** — a modality whose `.X` is `None` (a PSM table of identifications only) is summarized on its identifications alone: PEP, q-value and counts are aggregated as usual and the new level's `.X` is `None` too. `top_n` needs intensities to rank by and is refused there.
 
 **Matrix rollups** — `median_polish` and `directlfq` treat the feature-by-sample block of a protein group as a whole matrix and estimate a per-sample protein profile while accounting for the fact that different peptides ionize with different efficiencies (per-peptide "response factors"):
 
