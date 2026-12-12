@@ -8,10 +8,10 @@ import scipy.sparse as sp
 from ._base_reader import SearchResultReader, SearchResultSettings
 from .._core._blockdiag import SparseQuantFrame
 from .._utils.fasta import parse_uniprot_accession_group
-from ._curated_reader import select_q_value_column
 
-# DIA-NN's precursor q-values in the order the reader takes them, as `read`'s rule curation orders them.
-DIANN_Q_VALUE_CANDIDATES: tuple[str, ...] = ("Global.Q.Value", "Lib.Q.Value", "Q.Value")
+# DIA-NN's run-specific precursor q-value. A row is one run's precursor, so its q_value is that run's;
+# the experiment-wide Global.Q.Value and the library's Lib.Q.Value come only with extra_columns.
+DIANN_Q_VALUE_COLUMN: str = "Q.Value"
 
 
 class DiannReader(SearchResultReader):
@@ -56,9 +56,6 @@ class DiannReader(SearchResultReader):
 
         self.used_feature_cols.remove("scan_num")
 
-        # The raw column read as q_value; chosen from the table in _make_needed_columns_for_identification.
-        self._q_value_source: str = "Global.Q.Value"
-
     @property
     def _feature_rename_dict(self):
         rename_dict = {
@@ -67,7 +64,7 @@ class DiannReader(SearchResultReader):
             "Run": "filename",
             "Precursor.Charge": "charge",
             "Decoy": "decoy",
-            self._q_value_source: "q_value",
+            DIANN_Q_VALUE_COLUMN: "q_value",
             "RT": "rt",
             # "Precursor.Mass": "calcmass",
         }
@@ -131,14 +128,6 @@ class DiannReader(SearchResultReader):
                 f"{repeated_rows.height} rows repeat a run and precursor (runs: {repeated_runs}); a run must be in "
                 f"one file only. Files read: {self.search_settings.identification_file}"
             )
-        # The q-value column, chosen as `read` chooses it: DIA-NN's experiment-wide Global.Q.Value, which
-        # DIA-NN recommends filtering on, else the library's Lib.Q.Value, else the run-specific Q.Value.
-        # The candidates are cast to float before summing: a non-MBR run can leave Lib.Q.Value entirely
-        # empty, which polars types as String.
-        q_value_source = select_q_value_column(identification_df, DIANN_Q_VALUE_CANDIDATES)
-        if q_value_source is None:
-            raise ValueError(f"The DIA-NN report has none of the q-value columns {list(DIANN_Q_VALUE_CANDIDATES)}.")
-        self._q_value_source = q_value_source
         # DIA-NN reports decoys only when run with --report-decoys.
         has_decoy_column = "Decoy" in identification_df.columns
 
@@ -169,7 +158,7 @@ class DiannReader(SearchResultReader):
             pl.col("Precursor.Charge").cast(pl.Int64, strict=False),  # -> charge
             pl.col("RT"),  # -> rt
             pl.col("Precursor.Id"),  # for _make_unique_index (dropped at subset)
-            pl.col(q_value_source),  # -> q_value
+            pl.col(DIANN_Q_VALUE_COLUMN),  # -> q_value
         ]
         if has_decoy_column:
             exprs.append(pl.col("Decoy"))  # -> decoy
