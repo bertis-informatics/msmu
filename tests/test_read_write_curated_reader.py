@@ -648,7 +648,7 @@ def test_apb_curation_resolves_diann_columns_by_meaning():
         "PEP": "PEP",
         "rt": "RT",
     }
-    assert curation.q_value_candidates == ("Lib.Q.Value", "Global.Q.Value", "Q.Value")
+    assert curation.q_value_candidates == ("Q.Value", "Global.Q.Value", "Lib.Q.Value")
     assert curation.intensity_column == "Precursor.Quantity"
     assert curation.missing_at_or_below == 0.0
     assert curation.missing_sentinels == ()
@@ -866,6 +866,7 @@ def test_read_logs_first_command(monkeypatch):
 
     stub_curation = _curation()
     monkeypatch.setattr(rr.SearchResultDataFrameConverter, "convert", _dummy_convert)
+    monkeypatch.setattr(rr.SearchResultDataFrameConverter, "header", lambda self, file_paths: [])
     # The provenance record is the point here; no APB package is needed to make it.
     monkeypatch.setattr(rr, "packaged_software", lambda: ["diann"])
     monkeypatch.setattr(rr, "apb_curation", lambda *args, **kwargs: stub_curation)

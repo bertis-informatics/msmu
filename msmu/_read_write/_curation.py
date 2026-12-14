@@ -197,6 +197,21 @@ class ColumnCuration:
     delimited: Mapping[str, SequenceDelimiters] = field(default_factory=dict)
     excluded_rows: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
+    def raw_columns(self) -> set[str]:
+        """Every raw column the reader may look at, so the table can be read without the rest: the
+        run, the identification sources and the columns combined into them, the q-value candidates,
+        the feature key, the quantity, the decoy and contaminant flags and the excluded rows' columns."""
+        columns = {self.run_column, *self.identification.values(), *self.q_value_candidates, *self.excluded_rows}
+        columns.update(column for column in (self.feature_id_column, self.intensity_column) if column is not None)
+        for marking in (self.decoy, self.contaminant):
+            if marking is not None:
+                columns.add(marking.column)
+                if marking.combine is not None:
+                    columns.update(marking.combine.columns)
+        for combine in self.combined.values():
+            columns.update(combine.columns)
+        return columns
+
 
 @dataclass(frozen=True)
 class QuantityCuration:
@@ -224,6 +239,14 @@ class QuantityCuration:
     missing_sentinels: tuple[float, ...]
     provenance: Mapping[str, Any] = field(default_factory=dict)
     combined: Mapping[str, Combine] = field(default_factory=dict)
+
+    def raw_columns(self) -> set[str]:
+        """Every raw column the reader may look at: the feature key, the columns combined into it
+        and the sample columns."""
+        columns = {*self.feature_key.values(), *self.sample_columns}
+        for combine in self.combined.values():
+            columns.update(combine.columns)
+        return columns
 
 
 def parse_missing_values(declared: Sequence[object] | None) -> tuple[float | None, tuple[float, ...]]:

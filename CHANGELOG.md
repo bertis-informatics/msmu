@@ -59,6 +59,15 @@ from git tags via setuptools-scm.
   can no longer take a `top_n` place. Tied scores go to the lower `PEP`, then to the feature
   listed first, so a group keeps exactly `n` features; a tie used to rank both features half a
   place lower, and `top_n=1` could keep none.
+- **DIA-NN's `q_value` is its run-specific `Q.Value`.** `read` and `read_diann` took the
+  experiment-wide `Lib.Q.Value` when it held a non-zero value (taken as match-between-runs) and
+  `Global.Q.Value` otherwise, though each row is one run's precursor. `q_value` is now that run's
+  `Q.Value` whatever the search settings; `Global.Q.Value`, `Global.PG.Q.Value` and the `Lib.*`
+  q-values are not read unless named in `extra_columns`. DIA-NN recommends filtering on `Q.Value`,
+  `Global.Q.Value` and `Global.PG.Q.Value`, so carry the global ones to filter on them as well.
+  `to_peptide` and `to_protein` calculate their q-values from `PEP` and are unchanged. Through
+  `read`, a long table's run-specific q-value now comes before an experiment-wide or library one
+  for every engine: Spectronaut 21 reads `EG.Qvalue` rather than `EG.LibraryQvalue`.
 - **apb-catalog is a dependency.** `read` reads DIA-NN, Spectronaut and the other
   engines apb2 packages rules for without an extra; the `msmu[apb]` extra is gone.
 - **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,
@@ -108,6 +117,11 @@ from git tags via setuptools-scm.
 - **`read` and `read_diann` number the runs without sorting every row.** The sample order comes
   from hashing the run names and sorting only the distinct ones, about 4 s faster on a
   2.8-million-row DIA-NN report; the order is unchanged.
+- **`read` reads only the columns its rule looks at.** The rule is chosen from the table's header,
+  then the table is read with the columns the rule names, the TMT channels in it and the
+  `extra_columns` asked for, and no others: 12 of a DIA-NN report's 71. On a 2.8-million-row
+  report the peak memory falls from about 3.0 to 2.1 GiB (parquet) and from 4.1 to 2.7 GiB (TSV);
+  the result is unchanged.
 - **Copying a `MuData` no longer rebuilds its bookkeeping.** Processing calls copy the parts as
   they are, and the calls that add or replace a modality rebuild it themselves. Large DIA
   pipelines run much faster.
@@ -127,6 +141,24 @@ from git tags via setuptools-scm.
 ### Fixed
 
 - **`to_ptm(top_n=...)` ranks the peptidoforms of each site.** It failed with `KeyError: 'ptm_site'`.
+- **`to_peptide`, `to_protein` and `to_ptm` summarise a modality without quantification.** A
+  `.X` of `None` (a PSM table of identifications only) failed in `AnnData.to_df()`; the rollups now
+  aggregate the identifications (PEP, q-value, counts) and leave `.X` as `None`. `top_n` says that
+  it needs a quantification to rank by.
+- **Steps that need intensities refuse a modality without quantification.** `log2_transform`,
+  `normalize`, `scale_data`, `correct_batch_effect`, `calculate_missingness`, `collapse_obs` and
+  the tools and plots that read `.X` raise a `ValueError` saying `.X is None`, instead of an
+  `AttributeError` or "Must pass 2-d input". `log2_transform` no longer replaces a `None` `.X`
+  with a matrix of NaN.
+- **`plot_id` and `plot_var` count identifications without quantification.** A modality whose
+  `.X` is `None` is counted from its annotation, as one with no observed value already was.
+- **`agg_method="sum"` leaves a group with no observed value `NaN`.** It reported 0, which a log2
+  transform turned into `-inf` and which otherwise read as a measured intensity. This changes the
+  result of `sum` rollups wherever a group is missing in a sample.
+- **`to_peptide` keeps the absent cells of an existing sparse peptide quantification missing**
+  instead of reading them as 0.
+- **`to_peptide` and `to_ptm` raise a `ValueError` / `KeyError` that names the problem** for an
+  empty `.var` or a missing `protein_info`, instead of a bare `RuntimeError`.
 - **`read_maxquant(label="tmt")` reads 0-based reporter columns.** MaxQuant before 1.6.3.3 numbers
   `Reporter intensity corrected` from 0; every channel was shifted by one label and the last kept
   its column name. The columns are named in the order of their number, as the rule document reads

@@ -567,15 +567,20 @@ def _retention_time(resolver: _Resolver) -> tuple[str | None, str | None]:
 
 
 def _q_value_candidates(resolver: _Resolver) -> tuple[str, ...]:
-    """Raw q-value columns in priority order: the library q-value, then the identification q-value
-    as a feature column, then as a layer. The reader takes the first that holds any value."""
+    """Raw q-value columns in priority order: the run-specific identification q-value (a layer,
+    DIA-NN's ``Q.Value``), then the experiment-wide one as a feature column (``Global.Q.Value``), then
+    the library's (``Lib.Q.Value``). The reader takes the first that holds any value.
+
+    A long table has one row per run and feature, so its ``q_value`` is the q-value of that run's
+    identification. The experiment-wide and library q-values are read only by a table without a
+    run-specific one; anyone who needs them as well carries them with ``extra_columns``."""
     candidates: list[str] = []
     for candidate in (
+        resolver.raw_for(CATALOG_SET_CONFIDENCE, "q_value", "layers"),
+        resolver.first_raw_for((CATALOG_SET_ENTRAPMENT, "q_value", "var"), (CATALOG_SET_CONFIDENCE, "q_value", "var")),
         resolver.first_raw_for(
             (CATALOG_SET_ENTRAPMENT, "library_q_value", "var"), (CATALOG_SET_CONFIDENCE, "library_q_value", "var")
         ),
-        resolver.first_raw_for((CATALOG_SET_ENTRAPMENT, "q_value", "var"), (CATALOG_SET_CONFIDENCE, "q_value", "var")),
-        resolver.raw_for(CATALOG_SET_CONFIDENCE, "q_value", "layers"),
     ):
         if candidate is not None and candidate not in candidates:
             candidates.append(candidate)

@@ -48,7 +48,21 @@ __all__ = [
     "sparse_apply_elementwise",
     "aggregate_features_by_group",
     "SparseQuantFrame",
+    "require_quantification",
 ]
+
+
+def require_quantification(matrix, context: str):
+    """Return ``matrix``, or refuse a modality without quantification (``.X is None``).
+
+    A modality of identifications only keeps ``.X`` as ``None``; a step that needs intensities says so
+    here instead of failing on ``None`` further down -- or, worse, replacing it with a matrix of NaN.
+    """
+    if matrix is None:
+        raise ValueError(
+            f"{context} needs quantification values, but the modality has none (.X is None: identifications only)."
+        )
+    return matrix
 
 
 @dataclass
@@ -79,9 +93,8 @@ class SparseQuantFrame:
         selected = self.matrix[positions, :]  # (n_selected_features, n_samples)
         return selected.T.tocsr()  # (n_samples, n_features)
 
-# Column-wise, NaN-aware reducers. These match pandas ``groupby(...).agg(method)`` on a dense
-# frame with NaN for missing: median/mean of an all-NaN column -> NaN; sum of an all-NaN
-# column -> 0 (numpy ``nansum`` and pandas ``sum`` agree here).
+# Column-wise, NaN-aware reducers. A group with no observed value in a sample gets NaN from every
+# method, ``sum`` included (pandas ``sum(min_count=1)``): a sum over no observation is missing, not 0.
 _REDUCERS = {
     "median": np.nanmedian,
     "mean": np.nanmean,
@@ -168,7 +181,7 @@ def to_dense_df(adata, layer: str | None = None) -> pd.DataFrame:
     Returns:
         ``(obs x var)`` DataFrame, NaN for absent cells.
     """
-    matrix = adata.X if layer is None else adata.layers[layer]
+    matrix = require_quantification(adata.X if layer is None else adata.layers[layer], "This step")
     if sp.issparse(matrix):
         # dense_block already returns float64 with NaN for absent cells; keep that (do not re-cast to
         # matrix.dtype) so the sparse and dense branches return the same dtype, and so a non-float .X
@@ -214,7 +227,7 @@ def aggregate_features_by_group(
     Returns:
         ``(groups, aggregated)`` where ``groups`` is the group order and ``aggregated`` is a
         ``(n_groups, n_samples)`` array (group-by-sample), NaN where a group has no observed
-        value in a sample (0 for ``method="sum"``, matching pandas).
+        value in a sample (for ``method="sum"`` too).
     """
     if method not in _REDUCERS:
         raise ValueError(f"aggregate method '{method}' not supported; choose from {sorted(_REDUCERS)}.")
@@ -241,10 +254,5 @@ def aggregate_features_by_group(
     wide = long.groupby(["_group", "_sample"])["_value"].agg(method).unstack("_sample")
     wide = wide.reindex(index=group_order, columns=np.arange(n_samples))
     aggregated = wide.to_numpy(dtype=float)
-
-    if method == "sum":
-        # A group with no observed value in a sample sums to 0 under pandas' dense ``sum``
-        # (all-NaN column -> 0); the long form leaves it absent, so fill those back to 0.
-        aggregated = np.nan_to_num(aggregated, nan=0.0)
 
     return np.asarray(group_order), aggregated

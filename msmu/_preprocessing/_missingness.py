@@ -9,6 +9,7 @@ from .._core._provenance import log_provenance
 from .._utils._anndata import _get_target_feature_mask
 from .._utils._mudata import copy_mudata, get_anndata_mod
 from ..logging_utils import get_logger
+from .._core._blockdiag import require_quantification
 
 logger = get_logger(__name__)
 
@@ -74,7 +75,7 @@ def calculate_missingness(
     if adata.n_obs == 0:
         raise ValueError(f"{modality!r} has no observations to count missing values over")
 
-    n_missing = adata.n_obs - _count_observed_per_feature(adata.X)
+    n_missing = adata.n_obs - _count_observed_per_feature(require_quantification(adata.X, "calculate_missingness"))
     columns: dict[str, np.ndarray] = {
         "n_missing": n_missing,
         "missing_ratio": n_missing / adata.n_obs,
