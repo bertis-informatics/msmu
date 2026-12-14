@@ -5,6 +5,7 @@ import pandas as pd
 
 from .._utils._anndata import _drop_decoy_features, _get_target_feature_mask
 from .._utils._mudata import add_modality, copy_mudata, get_anndata_mod, replace_modality
+from .._core._blockdiag import to_dense_df
 from .._core._provenance import log_provenance
 from .._core._status import MuDataStatus
 from ..logging_utils import get_logger
@@ -76,6 +77,9 @@ def to_peptide(
     from it as for `psm`. Without a `PEP` layer only the quantification is summarized. `count_psm` is
     not produced.
 
+    A source without quantification (`.X is None`, e.g., a PSM table of identifications only) is
+    summarized on its identifications alone, and the peptide `.X` is `None` too.
+
     Usage:
         mdata = mm.pp.to_peptide(
             mdata,
@@ -140,7 +144,7 @@ def to_peptide(
     logger.debug(
         "Prepared peptide summarisation inputs: ident=%s quant=%s",
         identification_df.shape,
-        quantification_df.shape,
+        None if quantification_df is None else quantification_df.shape,
     )
 
     # Aggregation
@@ -162,11 +166,9 @@ def to_peptide(
     )
 
     # Aggregate identification and quantification data
-    if source_status.has_var:
-        ident_df_agg = aggregator.aggregate_identification()
-    else:
-        logger.error("var is empty in %s modality. Cannot aggregate identification data.", source_modality)
-        raise
+    if not source_status.has_var:
+        raise ValueError(f"The '{source_modality}' modality has no features (.var is empty); nothing to summarize.")
+    ident_df_agg = aggregator.aggregate_identification()
 
     if calculate_q:
         ident_df_agg = _add_q_values(
@@ -175,15 +177,17 @@ def to_peptide(
 
     # Aggregate quantification data
     quant_df_agg = aggregator.aggregate_quantification()
-    logger.debug("Aggregated peptide quantification shape: %s", quant_df_agg.shape)
+    if quant_df_agg is not None:
+        logger.debug("Aggregated peptide quantification shape: %s", quant_df_agg.shape)
 
     # build peptide-level anndata
+    existing_peptide_adata = get_anndata_mod(mdata, "peptide") if "peptide" in mstatus.mod_names else None
     if (
-        not source_status.has_quant and "peptide" in mstatus.mod_names
+        not source_status.has_quant and existing_peptide_adata is not None and existing_peptide_adata.X is not None
     ):  # for lfq (dda) data with peptide quantification already existing
         logger.info("Using existing peptide quantification data.")
-        existing_peptide_adata = get_anndata_mod(mdata, "peptide")
-        quant_df_agg = existing_peptide_adata.to_df().T
+        # NaN-aware densification: a sparse matrix's absent cells must stay missing, not become 0.
+        quant_df_agg = to_dense_df(existing_peptide_adata).T
         quant_df_agg = pd.merge(
             ident_df_agg[[]],
             quant_df_agg,
@@ -200,10 +204,7 @@ def to_peptide(
 
     else:  # all other cases
         logger.info("Building new peptide quantification data.")
-        peptide_adata = ad.AnnData(
-            X=quant_df_agg.T,
-            var=ident_df_agg,
-        )
+        peptide_adata = _build_summarised_adata(quant_df_agg, ident_df_agg, adata_to_summarise.obs_names)
 
         # add modality
         mdata = add_modality(mdata=mdata, adata=peptide_adata, mod_name="peptide")
@@ -211,6 +212,15 @@ def to_peptide(
     peptide_mod.uns["level"] = "peptide"
 
     return mdata
+
+
+def _build_summarised_adata(
+    quantification_df: pd.DataFrame | None, identification_df: pd.DataFrame, obs_names: pd.Index
+) -> ad.AnnData:
+    """AnnData of a rollup result: groups as variables, and ``.X`` left ``None`` without quantification."""
+    if quantification_df is None:
+        return ad.AnnData(X=None, obs=pd.DataFrame(index=obs_names), var=identification_df)
+    return ad.AnnData(X=quantification_df.T, var=identification_df)
 
 
 def _add_q_values(
@@ -282,7 +292,7 @@ def to_protein(
         shared_peptide: `"discard"` rolls up the `unique` peptides only, so every protein row is a group with evidence of its own. `"keep"` rolls up every `protein_group`, the shared peptides as rows of their own named by their group string (parsimony's `A,B;C`, an engine's `P1;P2`). Both carry `peptide_type` into the protein `.var`, so a `"keep"` result can still be reduced to the unique rows with [`filter`][msmu.pp.filter]. Defaults to `"discard"`.
 
     Returns:
-        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`.
+        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`. A peptide modality without quantification (`.X is None`) gives a protein `.X` of `None`.
 
     Notes:
         q-values are estimated over the rows this call returns. [`adjust_ptm_by_protein`][msmu.pp.adjust_ptm_by_protein] and `select_repr_protein` expect rows of unique peptides, so filter a `"keep"` result before them.
@@ -324,7 +334,7 @@ def to_protein(
     logger.debug(
         "Prepared protein summarisation inputs: ident=%s quant=%s",
         identification_df.shape,
-        quantification_df.shape,
+        None if quantification_df is None else quantification_df.shape,
     )
 
     # Aggregation
@@ -345,13 +355,11 @@ def to_protein(
         )
 
     quant_df_agg = aggregator.aggregate_quantification()
-    logger.debug("Aggregated protein quantification shape: %s", quant_df_agg.shape)
+    if quant_df_agg is not None:
+        logger.debug("Aggregated protein quantification shape: %s", quant_df_agg.shape)
 
     # build protein-level anndata
-    protein_adata = ad.AnnData(
-        X=quant_df_agg.T,
-        var=ident_df_agg,
-    )
+    protein_adata = _build_summarised_adata(quant_df_agg, ident_df_agg, adata_to_summarise.obs_names)
 
     # add modality
     mdata = add_modality(mdata=original_mdata, adata=protein_adata, mod_name="protein")
@@ -434,8 +442,7 @@ def to_ptm(
     # Preparation
 
     if "protein_info" not in mdata.uns:
-        logger.error("protein_info not found in mdata.uns. Attach fasta to mdata with mm.utils.attach_fasta().")
-        raise
+        raise KeyError("protein_info not found in mdata.uns. Attach a FASTA with mm.utils.attach_fasta() first.")
     summarisation_prep = PtmSummarisationPrep(
         adata_to_summarise,
         modification=modification,
@@ -454,7 +461,7 @@ def to_ptm(
     logger.debug(
         "Prepared PTM summarisation inputs: ident=%s quant=%s",
         identification_df.shape,
-        quantification_df.shape,
+        None if quantification_df is None else quantification_df.shape,
     )
 
     # Aggregation
@@ -465,11 +472,9 @@ def to_ptm(
     )
 
     # Aggregate identification and quantification data
-    if mstatus.peptide.has_var:
-        ident_df_agg = aggregator.aggregate_identification()
-    else:
-        logger.error("var is empty in peptide modality. Cannot aggregate identification data.")
-        raise
+    if not mstatus.peptide.has_var:
+        raise ValueError("The 'peptide' modality has no features (.var is empty); nothing to summarize.")
+    ident_df_agg = aggregator.aggregate_identification()
 
     logger.info("%s site level identifications: %d", modi_name, len(ident_df_agg))
 
@@ -478,10 +483,7 @@ def to_ptm(
 
     # build ptm-level anndata
     logger.info("Building new %s AnnData.", modality_name)
-    ptm_adata = ad.AnnData(
-        X=quant_df_agg.T,
-        var=ident_df_agg,
-    )
+    ptm_adata = _build_summarised_adata(quant_df_agg, ident_df_agg, adata_to_summarise.obs_names)
 
     # add modality
     mdata = add_modality(mdata=mdata, adata=ptm_adata, mod_name=modality_name)
