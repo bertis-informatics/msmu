@@ -209,9 +209,9 @@ def test_read_equals_read_sage_on_the_sample():
     assert list(curated.var.columns) == list(reference.var.columns)
     for column in reference.var.columns:
         _assert_same_values(reference.var[column], curated.var[column], column)
-    assert curated.X.shape == reference.X.shape
-    assert np.isnan(curated.X).all()
-    assert np.isnan(reference.X).all()
+    assert curated.shape == reference.shape
+    assert curated.X is None
+    assert reference.X is None
     for key in ("level", "search_engine", "quantification", "label", "acquisition"):
         assert curated.uns[key] == reference.uns[key], key
     assert curated.uns["curation"]["source"] == "msmu"

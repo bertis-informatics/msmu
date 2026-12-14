@@ -496,6 +496,25 @@ class SearchResultReader:
         )
         return adata
 
+    def _build_identification_only_adata(self, identification_df: pd.DataFrame, obs_names: list) -> ad.AnnData:
+        """Build a modality of identifications only: ``.X`` is ``None``, the observations still listed.
+
+        ``.X is None`` is msmu's "no quantification" contract (the rollups summarise identifications
+        alone; steps that need intensities refuse it). The observations come from the runs or samples
+        the read found, so ``.obs`` is the same as when the modality carries a quantification.
+        """
+        identification_only_adata = ad.AnnData(
+            X=None,
+            obs=pd.DataFrame(index=pd.Index([str(name) for name in obs_names])),
+            var=identification_df,
+        )
+        identification_only_adata = self._update_default_adata_uns(identification_only_adata)
+        logger.info(
+            "The %s modality holds identifications only (.X is None); its identifications are in .var.",
+            self.search_settings.identification_level,
+        )
+        return identification_only_adata
+
     def _build_mudata(self, mudata_input: MuDataInput) -> md.MuData:
         adata_dict = {}
 
@@ -523,7 +542,7 @@ class SearchResultReader:
                 common_index = mudata_input.norm_identification_df.index.intersection(
                     mudata_input.norm_quant_df.index
                 )
-                # float32 to match msmu's .X convention (the other three .X builders below, the
+                # float32 to match msmu's .X convention (the quantification builder below, the
                 # sparse branch above, and read_diann's sparse output are all float32); without this
                 # the dense same-level path was the lone float64 producer.
                 mod_adata = ad.AnnData(mudata_input.norm_quant_df.loc[common_index, :].T.astype(np.float32))
@@ -538,26 +557,16 @@ class SearchResultReader:
 
         # only feature is available
         elif self.search_settings.quantification_level is None:
-            dummy_quantification_df = pd.DataFrame(
-                index=mudata_input.norm_identification_df.index,
-                columns=mudata_input.norm_identification_df["filename"].unique().tolist(),
-            )
-            mod_adata = ad.AnnData(dummy_quantification_df.T.astype(np.float32))
-            mod_adata.var = mudata_input.norm_identification_df
-            mod_adata = self._update_default_adata_uns(mod_adata)
+            run_names = mudata_input.norm_identification_df["filename"].unique().tolist()
+            mod_adata = self._build_identification_only_adata(mudata_input.norm_identification_df, run_names)
 
             adata_dict["psm"] = mod_adata
 
         # feature and quantification are available in different levels
         # (e.g., feature: psm, quantification: peptide)
         else:
-            dummy_quantification_df = pd.DataFrame(
-                index=mudata_input.norm_identification_df.index,
-                columns=mudata_input.norm_quant_df.columns,
-            )
-            feat_adata = ad.AnnData(dummy_quantification_df.T.astype(np.float32))
-            feat_adata.var = mudata_input.norm_identification_df
-            feat_adata = self._update_default_adata_uns(feat_adata)
+            sample_names = mudata_input.norm_quant_df.columns.tolist()
+            feat_adata = self._build_identification_only_adata(mudata_input.norm_identification_df, sample_names)
 
             if self.search_settings.identification_level in ["psm", "precursor"]:
                 adata_dict["psm"] = feat_adata

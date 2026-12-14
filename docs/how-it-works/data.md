@@ -26,7 +26,10 @@ As a general `AnnData` object, each individual modality contains `.X`, `.var`, `
 
 - `.X` is a matrix holding the **quantification** data. It is dense for peptide- and protein-level
   modalities, and sparse where features belong to one run or one plex (see
-  [The quantification matrix](#the_quantification_matrix)).
+  [The quantification matrix](#the_quantification_matrix)). A modality of identifications only,
+  such as the `psm` of a label-free DDA read, has no quantification: its `.X` is `None` and its
+  identifications are in `.var`. `AnnData`'s `.to_df()` raises on it; read `.var`, or
+  [`mm.io.to_readable()`](../reference/io/to_readable.md), which returns `.var` alone.
 - `.var` is a `DataFrame` containing metadata of features for each level. As an example, `.var` in `psm` modality (for PSMs or precursors) contains information describing scan number, filename, PEP, q-value, etc., with `filename.scan` as index.
 - `.varm` is a dictionary-like structure to store additional per-feature matrices, such as boolean masks for filtering features.
 - `.obs` is a `DataFrame` containing metadata of samples, such as sample name, condition, replicate number, etc., with `filename` or `channel` as index.
@@ -156,7 +159,7 @@ fixes both the shape of the matrix and how `msmu` stores it.
 each one is the same grid seen as storage: the outline is every cell, the fill is what `.X` really
 keeps — a dense array allocates every slot, including the struck-through empty ones, while a sparse
 one keeps only the colored cells and stops. For label-free DDA the quantification arrives at peptide level, so the
-`peptide` modality carries it and `psm` keeps identifications only.*
+`peptide` modality carries it and `psm` keeps identifications only, with `.X` left `None`.*
 
 **Multi-plex TMT.** Before splitting, the observations are the `C` reporter channels, so row `126` stands for a
 different sample in every plex. [`split_tmt()`](../reference/pp/split_tmt.md) relabels them into `C x n_set` distinct `channel_set`

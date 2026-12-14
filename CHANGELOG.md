@@ -49,6 +49,15 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **A read of identifications only leaves `.X` as `None`.** The `psm` of a label-free DDA read
+  (Sage `results.sage.tsv`, with or without `lfq.tsv`, and any read without a quantification) held
+  a run x PSM matrix of NaN; it now has no `.X`, msmu's "no quantification" contract, and the same
+  `.obs` (runs, or the samples of the peptide quantification). The identifications are in `.var`,
+  and `to_peptide`, `to_protein`, `plot_id`, `plot_var` and `mm.io.to_readable` work on them as
+  before (`to_readable` returns `.var` alone). **Breaking:** `AnnData`'s own
+  `mdata["psm"].to_df()` raises `ValueError: X is None` on such a modality instead of returning an
+  all-NaN frame; read `mdata["psm"].var` for the identifications. A layer filter
+  (`mm.pp.filter(..., on="layers")`) on a modality without `.X` filters its variables.
 - **DIA-NN's `q_value` is its run-specific `Q.Value`.** `read` and `read_diann` took the
   experiment-wide `Lib.Q.Value` when it held a non-zero value (taken as match-between-runs) and
   `Global.Q.Value` otherwise, though each row is one run's precursor. `q_value` is now that run's

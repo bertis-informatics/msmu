@@ -427,7 +427,9 @@ def _filter_cells_by_layer(
         is_passing_cell[:, ~_get_target_feature_mask(adata.var)] = True
 
     # A failing cell is an identification that is gone, so it is emptied wherever the cell has a value.
-    adata.X = _empty_failing_cells(adata.X, is_passing_cell, f"{modality}.X")
+    # A modality of identifications only keeps `.X` as None: there is no quantification to empty.
+    if adata.X is not None:
+        adata.X = _empty_failing_cells(adata.X, is_passing_cell, f"{modality}.X")
     for layer_name in layer_names:
         adata.layers[layer_name] = _empty_failing_cells(
             adata.layers[layer_name], is_passing_cell, f"{modality}.layers['{layer_name}']"
