@@ -29,6 +29,7 @@ import polars as pl
 
 from ._curation import Acquisition, ColumnCuration, QuantityCuration, software_slug
 from ._rule_curation import (
+    CATALOG_SET_CHROMATOGRAPHY,
     _Resolver,
     _RuleDeclaration,
     _intensity_column,
@@ -180,12 +181,34 @@ def _acquisition(document: Mapping[str, Any], level: str, header: frozenset[str]
 
 # --- Catalog names --------------------------------------------------------------------------------
 
+# The unit of each catalog retention time, by source and canonical name. apb-catalog 0.1.6 and 0.1.7
+# record it as the ``qualifier.unit`` column; 0.1.8 dropped the qualifier columns and states the unit
+# only in prose (a field's ``basis``). Where the catalog table has no ``qualifier.unit``, these
+# values, copied from apb-catalog 0.1.7, stand in, so AlphaDIA's seconds are still read as seconds.
+# A retention time missing here has no unit and is read as minutes, as before units were read.
+_RETENTION_TIME_UNITS: dict[tuple[str, str], str] = {
+    ("AlphaDIA", "rt_observed"): "second",
+    ("AlphaDIA", "precursor_rt_observed"): "second",
+    ("AlphaPept", "rt"): "unknown",
+    ("DIA-NN", "RT"): "minute",
+    ("FragPipe", "Apex_Retention_Time"): "unknown",
+    ("MaxQuant", "Retention_time"): "minute",
+    ("MetaMorpheus", "Peak_RT_Apex"): "minute",
+    ("MSAngel", "elution_time"): "minute",
+    ("MSAngel", "master_elution_time"): "minute",
+    ("PEAKS", "RT_mean"): "minute",
+    ("ProlineStudio", "elution_time"): "minute",
+    ("ProlineStudio", "master_elution_time"): "minute",
+    ("Spectronaut", "EG_ApexRT"): "minute",
+}
+
 
 class _CatalogNames:
     """Name lookups in the catalog table for one software version and level."""
 
     def __init__(self, software_name: str, software_version_pattern: str, level: str) -> None:
         table = _catalog_table()
+        self._software_name = software_name
         self._rows = table.filter(
             (pl.col("source") == software_name)
             & (pl.col("software_version_pattern") == software_version_pattern)
@@ -202,10 +225,15 @@ class _CatalogNames:
 
     def unit_for(self, set_name: str, key: str, slot: str) -> str | None:
         rows = self._entries(set_name, key, slot)
-        if rows is None or "qualifier.unit" not in rows.columns:
+        if rows is None:
             return None
-        unit = rows["qualifier.unit"][0]
-        return None if unit is None else str(unit)
+        if "qualifier.unit" in rows.columns:
+            unit = rows["qualifier.unit"][0]
+            return None if unit is None else str(unit)
+        if set_name == CATALOG_SET_CHROMATOGRAPHY and key == "retention_time":
+            # apb-catalog 0.1.8+: no unit column; msmu's copy of the units stands in.
+            return _RETENTION_TIME_UNITS.get((self._software_name, str(rows["name"][0])))
+        return None
 
     def _entries(self, set_name: str, key: str, slot: str) -> pl.DataFrame | None:
         """The catalog rows for one meaning, the minute entry first where a slot has several."""

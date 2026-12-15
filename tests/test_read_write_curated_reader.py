@@ -755,6 +755,49 @@ def test_apb_curation_reads_a_retention_time_in_seconds_as_seconds(tmp_path):
     assert "rt" not in curation.identification
 
 
+def _catalog_without_units(monkeypatch):
+    """The catalog as apb-catalog 0.1.8+ publishes it: no ``qualifier.*`` columns."""
+    from msmu._read_write import _apb_curation
+
+    table = _apb_curation._catalog_table()
+    stripped = table.drop([column for column in table.columns if column.startswith("qualifier.")])
+    monkeypatch.setattr(_apb_curation, "_catalog_table", lambda: stripped)
+
+
+def test_apb_curation_falls_back_to_msmus_retention_time_units(tmp_path, monkeypatch):
+    """apb-catalog 0.1.8 dropped ``qualifier.unit``; msmu's copy of the units still reads AlphaDIA's
+    retention time as seconds, and DIA-NN's as minutes."""
+    from msmu._read_write._apb_curation import apb_curation
+    from msmu._read_write._curation import RT_SECONDS
+
+    _catalog_without_units(monkeypatch)
+    header = pl.scan_parquet(_alphadia_precursors(tmp_path)).collect_schema().names()
+    curation = apb_curation("alphadia", header, version="2.0")
+    assert curation.identification[RT_SECONDS] == "precursor.rt.observed"
+    assert "rt" not in curation.identification
+
+    diann_header = pl.scan_parquet(DIANN_REPORT).collect_schema().names()
+    diann = apb_curation("diann", diann_header)
+    assert diann.identification["rt"] == "RT"
+    assert RT_SECONDS not in diann.identification
+
+
+def test_retention_time_units_cover_every_catalog_retention_time():
+    """Every retention time the installed catalog names has a unit in msmu's copy, and where the
+    catalog still records units (apb-catalog < 0.1.8) the two agree."""
+    from msmu._read_write._apb_curation import _RETENTION_TIME_UNITS, _catalog_table
+    from msmu._read_write._rule_curation import CATALOG_SET_CHROMATOGRAPHY
+
+    table = _catalog_table().filter(
+        (pl.col("set") == CATALOG_SET_CHROMATOGRAPHY) & (pl.col("key") == "retention_time")
+    )
+    assert table.height > 0
+    for row in table.iter_rows(named=True):
+        assert (row["source"], row["name"]) in _RETENTION_TIME_UNITS, row
+        if "qualifier.unit" in row:
+            assert _RETENTION_TIME_UNITS[(row["source"], row["name"])] == row["qualifier.unit"], row
+
+
 def test_read_converts_alphadia_seconds_to_minutes(tmp_path):
     import msmu as mm
 

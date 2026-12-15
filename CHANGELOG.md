@@ -141,6 +141,10 @@ from git tags via setuptools-scm.
 ### Fixed
 
 - **`to_ptm(top_n=...)` ranks the peptidoforms of each site.** It failed with `KeyError: 'ptm_site'`.
+- **`mm.read` reads AlphaDIA's retention time in minutes with apb-catalog 0.1.8 and later.**
+  apb-catalog 0.1.8 dropped the `qualifier.unit` column that said AlphaDIA 1.12/2.x write seconds,
+  so `rt` came out in seconds. Where the catalog records no unit, msmu's own copy of the units
+  (taken from apb-catalog 0.1.7) stands in; apb-catalog 0.1.6 and 0.1.7 are read as before.
 - **`to_peptide`, `to_protein` and `to_ptm` summarise a modality without quantification.** A
   `.X` of `None` (a PSM table of identifications only) failed in `AnnData.to_df()`; the rollups now
   aggregate the identifications (PEP, q-value, counts) and leave `.X` as `None`. `top_n` says that
