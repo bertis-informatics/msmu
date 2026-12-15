@@ -58,6 +58,16 @@ from git tags via setuptools-scm.
   `mdata["psm"].to_df()` raises `ValueError: X is None` on such a modality instead of returning an
   all-NaN frame; read `mdata["psm"].var` for the identifications. A layer filter
   (`mm.pp.filter(..., on="layers")`) on a modality without `.X` filters its variables.
+- **Rollups are faster and `top_n` no longer densifies a sparse PSM matrix.** The PEP of a
+  group is taken with pandas' own minimum instead of a Python call per group (`to_peptide` on
+  300k TMT PSMs: 12 s to 4.5 s). `top_n` scores features from the stored values of a sparse
+  matrix (peak memory 5.1 GB to 0.47 GB on the same data). `to_protein` and `to_ptm` take
+  `n_jobs`, which spreads `median_polish` and `directlfq` over worker processes (6000 groups:
+  18 s to 6 s with 4 workers); the result does not depend on it.
+- **`top_n` ranks after the purity filter and breaks ties.** A PSM masked by `purity_threshold`
+  can no longer take a `top_n` place. Tied scores go to the lower `PEP`, then to the feature
+  listed first, so a group keeps exactly `n` features; a tie used to rank both features half a
+  place lower, and `top_n=1` could keep none.
 - **DIA-NN's `q_value` is its run-specific `Q.Value`.** `read` and `read_diann` took the
   experiment-wide `Lib.Q.Value` when it held a non-zero value (taken as match-between-runs) and
   `Global.Q.Value` otherwise, though each row is one run's precursor. `q_value` is now that run's
@@ -139,6 +149,11 @@ from git tags via setuptools-scm.
 
 ### Fixed
 
+- **`to_ptm(top_n=...)` ranks the peptidoforms of each site.** It failed with `KeyError: 'ptm_site'`.
+- **`mm.read` reads AlphaDIA's retention time in minutes with apb-catalog 0.1.8 and later.**
+  apb-catalog 0.1.8 dropped the `qualifier.unit` column that said AlphaDIA 1.12/2.x write seconds,
+  so `rt` came out in seconds. Where the catalog records no unit, msmu's own copy of the units
+  (taken from apb-catalog 0.1.7) stands in; apb-catalog 0.1.6 and 0.1.7 are read as before.
 - **`to_peptide`, `to_protein` and `to_ptm` summarise a modality without quantification.** A
   `.X` of `None` (a PSM table of identifications only) failed in `AnnData.to_df()`; the rollups now
   aggregate the identifications (PEP, q-value, counts) and leave `.X` as `None`. `top_n` says that
