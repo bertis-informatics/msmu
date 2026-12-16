@@ -488,7 +488,7 @@ def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     observed in at least two samples, or outside the largest group of linked samples, is ``NaN`` --
     there the model leaves the difference undetermined. The level follows Tukey's convention (the
     median feature effect), so on a matrix without missing values it equals the median-polish level
-    convention; ``robustSummary`` reports the level of its reference feature instead. Input must be
+    convention; ``robustSummary`` reports the mean feature effect instead (sum contrast). Input must be
     log-space.
 
     Args:
