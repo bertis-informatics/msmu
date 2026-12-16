@@ -8,7 +8,7 @@ from git tags via setuptools-scm.
 
 ### Added
 
-- **`agg_method="huber"` for `to_protein` and `to_ptm`.** A Huber M-estimation of the additive
+- **`agg_method="robust"` for `to_protein` and `to_ptm`.** A Huber M-estimation of the additive
   peptide + sample model (IRLS, tuning constant 1.345, MAD scale, as `MASS::rlm`; the robust
   summarization of Sticker et al. 2020 and `MsCoreUtils::robustSummary`). Unlike `median_polish`,
   peptides seen in one condition only cannot outvote the peptides that link the conditions, so a bait

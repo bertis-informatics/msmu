@@ -1,4 +1,4 @@
-"""`agg_method="huber"`: Huber M-estimation of the additive peptide + sample model."""
+"""`agg_method="robust"`: Huber M-estimation of the additive peptide + sample model."""
 
 import numpy as np
 import pytest
@@ -19,7 +19,7 @@ def _centered(values: np.ndarray) -> np.ndarray:
 
 
 def test_huber_is_registered_as_a_matrix_rollup():
-    assert MATRIX_ROLLUP_FUNCTIONS["huber"] is _huber_rollup
+    assert MATRIX_ROLLUP_FUNCTIONS["robust"] is _huber_rollup
 
 
 def test_an_exactly_additive_matrix_is_recovered():

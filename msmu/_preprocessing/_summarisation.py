@@ -200,7 +200,7 @@ def warn_if_not_log_scale(matrix, context: str) -> None:
     if np.isfinite(observed_maximum) and observed_maximum > MAX_PLAUSIBLE_LOG2_INTENSITY:
         logger.warning(
             "%s: values reach %.3g, which looks like linear intensity rather than log2. "
-            "Additive rollups (median_polish, directlfq, huber) assume log space -- apply log2_transform first.",
+            "Additive rollups (median_polish, directlfq, robust) assume log space -- apply log2_transform first.",
             context,
             observed_maximum,
         )
@@ -499,7 +499,7 @@ def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     """
     input_matrix = np.asarray(feature_by_sample_matrix, dtype=float)
     if input_matrix.ndim != 2:
-        raise ValueError("huber rollup expects a 2D feature-by-sample matrix.")
+        raise ValueError("robust rollup expects a 2D feature-by-sample matrix.")
 
     sample_estimates = np.full(input_matrix.shape[1], np.nan, dtype=float)
     observed_matrix = input_matrix[~np.all(np.isnan(input_matrix), axis=1)]
@@ -523,7 +523,7 @@ def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
 MATRIX_ROLLUP_FUNCTIONS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
     "median_polish": _median_polish,
     "directlfq": _directlfq_rollup,
-    "huber": _huber_rollup,
+    "robust": _huber_rollup,
 }
 MATRIX_ROLLUP_METHODS: tuple[str, ...] = tuple(MATRIX_ROLLUP_FUNCTIONS)
 
@@ -779,7 +779,7 @@ class Aggregator:
         self,
         identification_df: pd.DataFrame,
         quantification_df: "pd.DataFrame | SparseQuant | None",
-        agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "huber"],
+        agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "robust"],
         score_method: Literal["best_pep"],
         n_jobs: int = 1,
     ) -> None:
@@ -787,7 +787,7 @@ class Aggregator:
         # ``None`` when the source modality carries no quantification (``.X is None``): only the
         # identifications are aggregated then.
         self._quant_df = None if quantification_df is None else quantification_df.copy()
-        self._agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "huber"] = agg_method
+        self._agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "robust"] = agg_method
         self._score_method: Literal["best_pep"] = score_method
         # Worker processes for the matrix rollups (median_polish, directlfq).
         self._n_jobs: int = n_jobs

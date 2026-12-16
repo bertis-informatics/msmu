@@ -274,7 +274,7 @@ def _resolve_peptide_source_modality(mdata: md.MuData) -> str:
 def to_protein(
     mdata: md.MuData,
     layer: str | None = None,
-    agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "huber"] = "median",
+    agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "robust"] = "median",
     top_n: int | None = None,
     rank_method: Literal["median_intensity", "total_intensity", "max_intensity", "mean_intensity"] = "median_intensity",
     calculate_q: bool = True,
@@ -286,12 +286,12 @@ def to_protein(
     Parameters:
         mdata: `MuData` object containing Peptide-level data.
         layer: Layer to use for quantification aggregation. If `None`, the default layer (`.X`) will be used. Defaults to `None`.
-        agg_method: Aggregation method to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"huber"`. Defaults to `"median"`. `"median_polish"` applies Tukey's median polish per protein group, `"directlfq"` the DirectLFQ rollup, and `"huber"` a Huber M-estimation of the same additive model (robust to peptides seen in one condition only, e.g. a bait); all three assume the quantification is in log2 space (apply [`log2_transform`][msmu.pp.log2_transform] first).
+        agg_method: Aggregation method to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"robust"`. Defaults to `"median"`. `"median_polish"` applies Tukey's median polish per protein group, `"directlfq"` the DirectLFQ rollup, and `"robust"` the robust summarization of Sticker et al. (2020), a Huber M-estimation of the same additive model (robust to peptides seen in one condition only, e.g. a bait); all three assume the quantification is in log2 space (apply [`log2_transform`][msmu.pp.log2_transform] first).
         top_n: Number of top peptides to consider for summarization. If `None`, all peptides are used. Defaults to `None`.
         rank_method: Method to rank features when selecting `top_n`. Defaults to `"median_intensity"`.
         calculate_q: Whether to calculate q-values. Defaults to `True`.
         shared_peptide: `"discard"` rolls up the `unique` peptides only, so every protein row is a group with evidence of its own. `"keep"` rolls up every `protein_group`, the shared peptides as rows of their own named by their group string (parsimony's `A,B;C`, an engine's `P1;P2`). Both carry `peptide_type` into the protein `.var`, so a `"keep"` result can still be reduced to the unique rows with [`filter`][msmu.pp.filter]. Defaults to `"discard"`.
-        n_jobs: Number of worker processes for `"median_polish"`, `"directlfq"` and `"huber"`, which roll up each protein group separately. The result does not depend on it. Defaults to `1`.
+        n_jobs: Number of worker processes for `"median_polish"`, `"directlfq"` and `"robust"`, which roll up each protein group separately. The result does not depend on it. Defaults to `1`.
 
     Returns:
         `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`. A peptide modality without quantification (`.X is None`) gives a protein `.X` of `None`.
@@ -378,7 +378,7 @@ def to_ptm(
     modi_name: str,
     modification: str | Sequence[str],
     layer: str | None = None,
-    agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "huber"] = "median_polish",
+    agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "robust"] = "median_polish",
     top_n: int | None = None,
     rank_method: Literal["median_intensity", "total_intensity", "max_intensity", "mean_intensity"] = "median_intensity",
     multisite: Multisite = "combination",
@@ -405,7 +405,7 @@ def to_ptm(
             (MaxQuant), ``["S[167]", "T[181]", "Y[243]"]`` (FragPipe, which writes the modified
             residue's total mass). If nothing matches, the error lists the tags the data contains.
         layer: Layer to use for quantification aggregation. If `None`, the default layer (`.X`) will be used. Defaults to `None`.
-        agg_method: Aggregation method to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"huber"`. Defaults to `"median_polish"`, which models a per-peptidoform effect and so is not perturbed when the set of peptidoforms supporting a site changes between samples; for a site backed by a single peptidoform it is identical to `"median"`. A sample whose peptidoforms are all observed in that sample alone cannot be compared with the others and is left `NaN`. `"median_polish"` applies Tukey's median polish per group, `"directlfq"` the DirectLFQ rollup and `"huber"` a Huber M-estimation of the additive model; all three assume the quantification is in log2 space (apply [`log2_transform`][msmu.pp.log2_transform] first).
+        agg_method: Aggregation method to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"robust"`. Defaults to `"median_polish"`, which models a per-peptidoform effect and so is not perturbed when the set of peptidoforms supporting a site changes between samples; for a site backed by a single peptidoform it is identical to `"median"`. A sample whose peptidoforms are all observed in that sample alone cannot be compared with the others and is left `NaN`. `"median_polish"` applies Tukey's median polish per group, `"directlfq"` the DirectLFQ rollup and `"robust"` the robust summarization (Huber M-estimation) of the additive model; all three assume the quantification is in log2 space (apply [`log2_transform`][msmu.pp.log2_transform] first).
         top_n: Number of top features to consider for summarization. If `None`, all features are used. Defaults to `None`.
         rank_method: Method to rank features when selecting `top_n`. Defaults to `"median_intensity"`.
         multisite: What a peptidoform carrying the target modification on several residues
@@ -418,7 +418,7 @@ def to_ptm(
             instead -- copied, not divided -- so a site pools singly and multiply modified
             peptidoforms and one measurement can reach several sites. Peptidoforms differing only in
             other modifications or missed cleavages share a feature either way.
-        n_jobs: Number of worker processes for `"median_polish"`, `"directlfq"` and `"huber"`, which roll up each site separately. The result does not depend on it. Defaults to `1`.
+        n_jobs: Number of worker processes for `"median_polish"`, `"directlfq"` and `"robust"`, which roll up each site separately. The result does not depend on it. Defaults to `1`.
 
     Returns:
         MuData: `MuData` object containing PTM-level data.
