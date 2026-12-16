@@ -132,3 +132,23 @@ def test_sparse_and_dense_inputs_and_n_jobs_give_the_same_estimates(method):
     assert list(dense_groups) == list(sparse_groups)
     np.testing.assert_allclose(dense, sparse, equal_nan=True)
     np.testing.assert_allclose(dense, parallel, equal_nan=True)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.array([[20.0, np.nan, np.nan]]),
+        np.array([[20.0, np.nan, np.nan], [22.0, np.nan, np.nan]]),
+        np.array([[20.0, 21.0, np.nan]]),
+    ],
+)
+@pytest.mark.parametrize("method", MATRIX_METHODS)
+def test_each_group_gets_the_rollups_own_result(values, method):
+    # No shortcut may change what median polish or DirectLFQ itself returns, e.g. directlfq's NaN
+    # for a peptide seen in one sample.
+    other_peptide = np.array([[18.0, 19.0, 20.0]])  # links the samples into one block
+    matrix = np.vstack([values, other_peptide])
+
+    _, estimates = roll_up_feature_blocks(matrix, ["P"] * len(values) + ["Q"], method)
+
+    np.testing.assert_allclose(estimates[0], MATRIX_ROLLUP_FUNCTIONS[method](values), equal_nan=True)

@@ -104,7 +104,7 @@ A peptide is often measured as several features that respond differently: charge
 - **TMT PSMs**: each PSM spans the channels of its plex, so each PSM is a feature. Samples that share no PSM (the plexes) cannot be put on one scale by the model, so the rollup runs within each plex and its values in different plexes stay on different scales. Align them afterwards, e.g. with [`mm.pp.correct_batch_effect()`](../reference/pp/correct_batch_effect.md).
 - **A wide `precursor` modality**: each precursor is a feature.
 
-For DDA label-free data, the quantity usually comes per peptide from a separate quantifier (Sage `lfq.tsv`, FlashLFQ, IonQuant) and PSMs carry no intensities, so there is nothing to roll up at this step. The matrix rollups need log2 values, and `n_jobs` spreads them over worker processes without changing the result.
+For DDA label-free data, the quantity usually comes per peptide from a separate quantifier (Sage `lfq.tsv`, FlashLFQ, IonQuant) and PSMs carry no intensities, so there is nothing to roll up at this step. Both rollups keep their own behaviour here; for example, `directlfq` returns `NaN` for a single precursor observed in one sample only, as DirectLFQ does. The matrix rollups need log2 values, and `n_jobs` spreads them over worker processes without changing the result.
 
 In TMT studies, PSMs with low precursor isolation purity may be excluded prior to quantification aggregation to remove spectra with low quantitative accuracy. Precursor isolation purity should be computed with [`mm.tl.compute_precursor_isolation_purity()`](../reference/tl/compute_precursor_isolation_purity.md) before calling [`to_peptide()`](../reference/pp/to_peptide.md). A `purity_threshold` (commonly `0.7`) can be applied during aggregation.
 

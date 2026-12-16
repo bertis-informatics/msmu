@@ -546,14 +546,9 @@ def roll_up_feature_blocks(feature_by_sample, group_keys, method: str, n_jobs: i
         columns = samples_by_component[component]
         # Rows first: slicing rows of a CSR matrix is cheap, slicing its columns is not.
         block = dense_block(matrix[rows.to_numpy()], col_indices=columns)
-        observed_columns = np.flatnonzero(np.isfinite(block).any(axis=0))
-        if len(observed_columns) == 1:
-            # Seen in one sample there is no difference between samples to model, and directlfq
-            # returns nothing; the level is the median of the features there, as in median polish.
-            estimates[group_code, columns[observed_columns]] = np.nanmedian(block[:, observed_columns])
-            continue
-        if block.shape[0] == 1:
-            # One feature: both rollups return its own values, so skip the fit (most TMT peptides).
+        if block.shape[0] == 1 and np.isfinite(block).sum() >= 2:
+            # One feature seen in two or more samples: both rollups return its own values, so skip
+            # the fit (most TMT peptides). Seen once, directlfq returns NaN, so it goes through.
             estimates[group_code, columns] = block[0]
             continue
         blocks.append(block)
