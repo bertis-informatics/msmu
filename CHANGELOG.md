@@ -49,6 +49,15 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **A read of identifications only leaves `.X` as `None`.** The `psm` of a label-free DDA read
+  (Sage `results.sage.tsv`, with or without `lfq.tsv`, and any read without a quantification) held
+  a run x PSM matrix of NaN; it now has no `.X`, msmu's "no quantification" contract, and the same
+  `.obs` (runs, or the samples of the peptide quantification). The identifications are in `.var`,
+  and `to_peptide`, `to_protein`, `plot_id`, `plot_var` and `mm.io.to_readable` work on them as
+  before (`to_readable` returns `.var` alone). **Breaking:** `AnnData`'s own
+  `mdata["psm"].to_df()` raises `ValueError: X is None` on such a modality instead of returning an
+  all-NaN frame; read `mdata["psm"].var` for the identifications. A layer filter
+  (`mm.pp.filter(..., on="layers")`) on a modality without `.X` filters its variables.
 - **Rollups are faster and `top_n` no longer densifies a sparse PSM matrix.** The PEP of a
   group is taken with pandas' own minimum instead of a Python call per group (`to_peptide` on
   300k TMT PSMs: 12 s to 4.5 s). `top_n` scores features from the stored values of a sparse

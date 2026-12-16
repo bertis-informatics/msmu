@@ -7,7 +7,7 @@ feature, and the curation can come from APB's reviewed rule documents and catalo
 a local document. Everything after the column mapping (the unique feature index, the decoy marking,
 the block-diagonal sparse ``.X`` and the ``psm`` modality) is the base reader's and is unchanged.
 A PSM table (one row per run and scan) is indexed ``<run>.<scan>`` and carries no quantity, so its
-``.X`` is empty as the DDA readers leave it; a precursor table is indexed ``<run>.<peptide><charge>``.
+``.X`` is ``None`` as the DDA readers leave it; a precursor table is indexed ``<run>.<peptide><charge>``.
 A separate wide quantity table (Sage's ``lfq.tsv`` or ``tmt.tsv``), described by a
 :class:`~msmu._read_write._curation.QuantityCuration`, is indexed the same way and becomes the
 ``.X`` of the ``psm`` (reporter ions per channel) or of a ``peptide`` modality, as the Sage reader

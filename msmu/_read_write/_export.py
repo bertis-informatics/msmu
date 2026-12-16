@@ -151,7 +151,8 @@ def to_readable(
         modality: The modality to convert (e.g., `'psm'`, `'peptide'`, `'protein'`).
         include: List of columns to include.
         exclude: List of columns to exclude.
-        quantification: Whether to include quantification data.
+        quantification: Whether to include quantification data. A modality of identifications only
+            (`.X is None`, e.g., the `psm` of a label-free DDA read) has none, so only `.var` is returned.
 
     Returns:
         A `pandas` `DataFrame` in a human-readable format.
@@ -170,7 +171,7 @@ def to_readable(
         if isinstance(exclude, str):
             exclude = [exclude]
         df = df.drop(columns=exclude)
-    if quantification:
+    if quantification and adata.X is not None:
         quant_df = to_dense_df(adata).T
         df = pd.concat([df, quant_df], axis=1)
 

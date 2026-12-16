@@ -216,8 +216,8 @@ def test_a_psm_table_is_indexed_by_run_and_scan_and_has_no_quantity():
     assert psm.var["scan_num"].tolist() == [11, 12, 13]
     assert np.allclose(psm.var["PEP"].to_numpy(), [0.01, 0.1, 1.0])
     assert list(psm.obs_names) == ["a", "b"]
-    assert psm.X.shape == (2, 3)
-    assert np.isnan(psm.X).all()
+    assert psm.X is None  # identifications only: msmu's "no quantification" contract
+    assert psm.shape == (2, 3)
     assert psm.uns["level"] == "psm"
     assert psm.uns["quantification"] is None
     assert psm.uns["curation"]["columns"]["feature_id"] == "scannr"
@@ -264,7 +264,8 @@ def test_a_peptide_quantity_table_becomes_a_peptide_modality():
 
     assert list(mdata.mod) == ["psm", "peptide"]
     psm, peptide = mdata["psm"], mdata["peptide"]
-    assert np.isnan(psm.X).all()  # the identification carries no quantity
+    assert psm.X is None  # the identification carries no quantity
+    assert list(psm.obs_names) == ["a", "b"]
     assert list(peptide.obs_names) == ["a", "b"]
     assert list(peptide.var_names) == ["PEPTIDEK", "QQQK"]
     assert np.allclose(peptide.X, [[10.0, np.nan], [30.0, 40.0]], equal_nan=True)  # 0 is missing
