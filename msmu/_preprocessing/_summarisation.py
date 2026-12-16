@@ -200,7 +200,7 @@ def warn_if_not_log_scale(matrix, context: str) -> None:
     if np.isfinite(observed_maximum) and observed_maximum > MAX_PLAUSIBLE_LOG2_INTENSITY:
         logger.warning(
             "%s: values reach %.3g, which looks like linear intensity rather than log2. "
-            "Additive rollups (median_polish, directlfq) assume log space -- apply log2_transform first.",
+            "Additive rollups (median_polish, directlfq, huber) assume log space -- apply log2_transform first.",
             context,
             observed_maximum,
         )
@@ -403,12 +403,127 @@ def _median_polish(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     return sample_estimates
 
 
+# Huber M-estimation as in R's ``MASS::rlm`` defaults (the fit behind ``MsCoreUtils::robustSummary``):
+# tuning constant 1.345 (95% efficiency at the normal), scale re-estimated as MAD each iteration, and
+# the same stopping rule on the relative change of the residuals.
+HUBER_TUNING_CONSTANT: float = 1.345
+HUBER_MAX_ITERATIONS: int = 20
+HUBER_CONVERGENCE_TOLERANCE: float = 1e-4
+# Consistency factor that turns the median absolute residual into a normal-scale standard deviation.
+MAD_NORMAL_CONSISTENCY: float = 0.6745
+
+
+def _fit_additive_model(
+    values: np.ndarray, feature_index: np.ndarray, sample_index: np.ndarray, weights: np.ndarray, shape: tuple[int, int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Weighted least squares of ``value = feature_effect + sample_effect`` over the observed cells.
+
+    The feature effects are eliminated from the normal equations, leaving a ``(n_samples, n_samples)``
+    system (the Schur complement), so the cost grows with the samples, not with the cells. The model
+    is unchanged by adding a constant to every sample effect and removing it from every feature
+    effect; the minimum-norm solution picks one, and every quantity returned to callers (a sample
+    effect plus a feature-effect summary) is the same for all of them.
+    """
+    number_of_features, number_of_samples = shape
+    feature_weight = np.bincount(feature_index, weights=weights, minlength=number_of_features)
+    sample_weight = np.bincount(sample_index, weights=weights, minlength=number_of_samples)
+    feature_total = np.bincount(feature_index, weights=weights * values, minlength=number_of_features)
+    sample_total = np.bincount(sample_index, weights=weights * values, minlength=number_of_samples)
+
+    cross = sp.csr_matrix((weights, (feature_index, sample_index)), shape=shape)
+    inverse_feature_weight = sp.diags(1.0 / feature_weight)
+    reduced_system = np.diag(sample_weight) - (cross.T @ inverse_feature_weight @ cross).toarray()
+    reduced_rhs = sample_total - cross.T @ (feature_total / feature_weight)
+    sample_effects = np.linalg.lstsq(reduced_system, reduced_rhs, rcond=None)[0]
+    feature_effects = (feature_total - cross @ sample_effects) / feature_weight
+    return feature_effects, sample_effects
+
+
+def _huber_fit_comparable_samples(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
+    """Fit the additive model by Huber M-estimation on samples already known to be comparable.
+
+    Iteratively reweighted least squares from the ordinary least-squares fit, as ``MASS::rlm``. The
+    scale is the MAD of the residuals of the features observed in more than one sample: a feature seen
+    once is fitted exactly by its own effect, and its zero residual says nothing about the noise.
+    """
+    feature_index, sample_index = np.nonzero(~np.isnan(feature_by_sample_matrix))
+    values = feature_by_sample_matrix[feature_index, sample_index]
+    shape = feature_by_sample_matrix.shape
+    informative_cell_mask = _comparable_feature_mask(~np.isnan(feature_by_sample_matrix))[feature_index]
+
+    weights = np.ones_like(values)
+    feature_effects, sample_effects = _fit_additive_model(values, feature_index, sample_index, weights, shape)
+    residuals = values - feature_effects[feature_index] - sample_effects[sample_index]
+    for _ in range(HUBER_MAX_ITERATIONS):
+        informative_residuals = residuals[informative_cell_mask]
+        if informative_residuals.size == 0:
+            break
+        scale = float(np.median(np.abs(informative_residuals))) / MAD_NORMAL_CONSISTENCY
+        if scale <= 0.0:
+            break
+        standardized = np.abs(residuals) / scale
+        weights = np.minimum(1.0, HUBER_TUNING_CONSTANT / np.maximum(standardized, np.finfo(float).tiny))
+        feature_effects, sample_effects = _fit_additive_model(values, feature_index, sample_index, weights, shape)
+        previous_residuals = residuals
+        residuals = values - feature_effects[feature_index] - sample_effects[sample_index]
+        change = np.sqrt(np.sum((previous_residuals - residuals) ** 2) / max(1e-20, np.sum(previous_residuals**2)))
+        if change < HUBER_CONVERGENCE_TOLERANCE:
+            break
+
+    # Tukey's convention, as in median polish: the level is that of the median feature.
+    return sample_effects + float(np.median(feature_effects))
+
+
+def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
+    """Summarize a feature-by-sample matrix to per-sample estimates by Huber M-estimation.
+
+    Fits ``value[feature, sample] = feature_effect + sample_effect + residual`` to the observed cells
+    with Huber weights, the robust summarization of Sticker et al. (2020) and R's
+    ``MsCoreUtils::robustSummary``. Unlike median polish, every feature carries its own effect in one
+    joint fit, so a feature observed only in some samples (a peptide seen in one condition) informs the
+    differences among those samples and cannot outvote the features that link them to the rest.
+
+    Like [`_median_polish`][msmu._preprocessing._summarisation._median_polish], an estimate is returned
+    only where it is comparable to the others: a sample not linked to the rest through a feature
+    observed in at least two samples, or outside the largest group of linked samples, is ``NaN`` --
+    there the model leaves the difference undetermined. The level follows Tukey's convention (the
+    median feature effect), so on a matrix without missing values it equals the median-polish level
+    convention; ``robustSummary`` reports the level of its reference feature instead. Input must be
+    log-space.
+
+    Args:
+        feature_by_sample_matrix (np.ndarray): ``(n_features, n_samples)`` log intensities, NaN missing.
+
+    Returns:
+        np.ndarray: per-sample estimates, length ``n_samples``.
+    """
+    input_matrix = np.asarray(feature_by_sample_matrix, dtype=float)
+    if input_matrix.ndim != 2:
+        raise ValueError("huber rollup expects a 2D feature-by-sample matrix.")
+
+    sample_estimates = np.full(input_matrix.shape[1], np.nan, dtype=float)
+    observed_matrix = input_matrix[~np.all(np.isnan(input_matrix), axis=1)]
+    if observed_matrix.shape[0] == 0:
+        return sample_estimates
+
+    observed_cell_mask = ~np.isnan(observed_matrix)
+    comparable_sample_mask = _comparable_sample_mask(observed_cell_mask[_comparable_feature_mask(observed_cell_mask)])
+    if not comparable_sample_mask.any():
+        return sample_estimates
+
+    comparable_matrix = observed_matrix[:, comparable_sample_mask]
+    comparable_matrix = comparable_matrix[~np.all(np.isnan(comparable_matrix), axis=1)]
+    sample_estimates[comparable_sample_mask] = _huber_fit_comparable_samples(comparable_matrix)
+    return sample_estimates
+
+
 # Rollups that consume a group's whole feature-by-sample submatrix rather than reducing each column
 # independently. Both fit an additive model and so require log-space input; keeping the mapping here
 # gives the aggregator and the callers that must warn about scale a single source of truth.
 MATRIX_ROLLUP_FUNCTIONS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
     "median_polish": _median_polish,
     "directlfq": _directlfq_rollup,
+    "huber": _huber_rollup,
 }
 MATRIX_ROLLUP_METHODS: tuple[str, ...] = tuple(MATRIX_ROLLUP_FUNCTIONS)
 
@@ -664,7 +779,7 @@ class Aggregator:
         self,
         identification_df: pd.DataFrame,
         quantification_df: "pd.DataFrame | SparseQuant | None",
-        agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"],
+        agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "huber"],
         score_method: Literal["best_pep"],
         n_jobs: int = 1,
     ) -> None:
@@ -672,7 +787,7 @@ class Aggregator:
         # ``None`` when the source modality carries no quantification (``.X is None``): only the
         # identifications are aggregated then.
         self._quant_df = None if quantification_df is None else quantification_df.copy()
-        self._agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"] = agg_method
+        self._agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "huber"] = agg_method
         self._score_method: Literal["best_pep"] = score_method
         # Worker processes for the matrix rollups (median_polish, directlfq).
         self._n_jobs: int = n_jobs

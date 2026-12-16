@@ -24,14 +24,15 @@ A group with no observed value in a sample is `NaN` under every method, `sum` in
 
 **Without quantification** — a modality whose `.X` is `None` (a PSM table of identifications only) is summarized on its identifications alone: PEP, q-value and counts are aggregated as usual and the new level's `.X` is `None` too. `top_n` needs intensities to rank by and is refused there.
 
-**Matrix rollups** — `median_polish` and `directlfq` treat the feature-by-sample block of a protein group as a whole matrix and estimate a per-sample protein profile while accounting for the fact that different peptides ionize with different efficiencies (per-peptide "response factors"):
+**Matrix rollups** — `median_polish`, `directlfq` and `huber` treat the feature-by-sample block of a protein group as a whole matrix and estimate a per-sample protein profile while accounting for the fact that different peptides ionize with different efficiencies (per-peptide "response factors"):
 
 - `median_polish` fits Tukey's additive model `value = overall + peptide_effect + sample_effect + residual` by iteratively sweeping out row and column medians; the per-sample estimate is `overall + sample_effect`. This follows R's `stats::medpolish`, the protein summarization used by MSstats ([Choi et al. (2014)](#ref-choi-2014)), except in how peptides missing from some samples are treated; see [Missing values in median polish](#missing_values_in_median_polish) below.
 - `directlfq` applies the DirectLFQ rollup ([Ammar et al. (2023)](#ref-ammar-2023)): it aligns each peptide's intensity trace onto a common within-group scale and takes the per-sample median of the aligned traces. DirectLFQ is MaxLFQ-inspired but a *distinct* algorithm from the classical MaxLFQ pairwise-ratio least-squares, so the two are correlated, not identical.
+- `huber` fits the same additive model by Huber M-estimation (iteratively reweighted least squares, tuning constant 1.345, MAD scale, as R's `MASS::rlm`), the robust summarization of [Sticker et al. (2020)](#ref-sticker-2020) and `MsCoreUtils::robustSummary`. Every peptide carries its own effect in one joint fit, so peptides seen in one condition only (a bait, a protein switched on in one group) inform the differences among the samples they are seen in and cannot outvote the peptides that link the conditions; see [Peptides seen in one condition](#peptides_seen_in_one_condition). Samples are kept or set to `NaN` by the same comparability rules as `median_polish`, and the level is the median peptide's, as there.
 
 Because they model per-peptide response factors — meaningful when combining *distinct* peptides into a protein, but not when combining replicate PSMs of the *same* peptide — the matrix rollups are offered only at the peptide-to-protein step ([`to_protein`](../reference/pp/to_protein.md) and [`to_ptm`](../reference/pp/to_ptm.md)). [`to_peptide`](../reference/pp/to_peptide.md) accepts only the column-wise reductions.
 
-**Important:** `median_polish` and `directlfq` are additive / log-space methods and must be applied to log2-transformed data. Call [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) before summarizing with them.
+**Important:** `median_polish`, `directlfq` and `huber` are additive / log-space methods and must be applied to log2-transformed data. Call [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) before summarizing with them.
 
 ### Missing values in median polish
 
@@ -52,6 +53,18 @@ In each column sweep, every peptide casts a vote on how far a sample sits from i
 `medpolish` gives WT = KO = 21: pep2-pep5 outvote pep1. `msmu` gives WT 23, KO 21: the difference is pep1's, and pep2-pep5 inform only the level. Without pep1 both samples would be `NaN`.
 
 Any two non-`NaN` values of a protein are therefore on one scale, and their differences are those of `medpolish` on the peptides quantified in more than one sample -- in a 1 vs 1 run, the median log2 ratio of the shared peptides, as in MaxLFQ. A block in which every peptide is quantified in at least two samples gives exactly the `medpolish` result. The level of a protein follows Tukey's convention (the median peptide effect is zero), so it is the level of the protein's typical peptide: it compares a protein across samples, not proteins within a sample -- that needs a level corrected for protein size, which this rollup does not provide. As in MaxLFQ and DirectLFQ, a difference carried by a single shared peptide is kept (noisy, but estimable), and a peptide's absence from a sample is not used as information.
+
+### Peptides seen in one condition
+
+Median polish sets a sample's effect from the median residual of the peptides observed in it. A peptide seen in one condition only is centred on that condition, so it votes "no difference" there; when such peptides outnumber the peptides that link the conditions, the difference those carry is left in their residuals:
+
+| | SEN1 | SEN2 | SEN3 | TET1 | TET2 |
+|---|---|---|---|---|---|
+| pep1 | 15 | 15 | 15 | 24 | 24 |
+| pep2 | -- | -- | -- | 24 | 24 |
+| pep3 | -- | -- | -- | 22 | 22 |
+
+`median_polish` gives 22 in every sample, a fold change of 0; `huber` and `directlfq` give TET − SEN = 9, the difference pep1 shows. This is the pattern of a bait or of a protein enriched in one condition of an interactome. With some noise `median_polish` recovers part of the difference (about 2 here), never all of it.
 
 ## Identification q-values and tied PEPs
 
@@ -153,7 +166,7 @@ mdata = mm.pp.infer_protein(mdata)
 # Summarize peptides to protein group
 mdata = mm.pp.to_protein(
     mdata,
-    agg_method="median",            # "median" (default), "mean", "sum", "median_polish", "directlfq"
+    agg_method="median",            # "median" (default), "mean", "sum", "median_polish", "directlfq", "huber"
     top_n=None,                     # default; e.g., 3 to keep the top three peptides
     rank_method="median_intensity",  # default
     layer=None,                     # default; read from .X, or name a layer to summarize instead
@@ -274,3 +287,7 @@ mdata = mm.pp.to_ptm(
 <a id="ref-ammar-2023"></a>
 
 > Ammar, C., Schessner, J. P., Willems, S., Michaelis, A. C., and Mann, M. Accurate label-free quantification by directLFQ to compare unlimited numbers of proteomes. *Molecular & Cellular Proteomics* 22(7), 100581 (2023). [https://doi.org/10.1016/j.mcpro.2023.100581](https://doi.org/10.1016/j.mcpro.2023.100581).
+
+<a id="ref-sticker-2020"></a>
+
+> Sticker, A., Goeminne, L., Martens, L., and Clement, L. Robust summarization and inference in proteome-wide label-free quantification. *Molecular & Cellular Proteomics* 19(7), 1209–1219 (2020). [https://doi.org/10.1074/mcp.RA119.001624](https://doi.org/10.1074/mcp.RA119.001624).

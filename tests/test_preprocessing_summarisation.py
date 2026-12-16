@@ -389,7 +389,7 @@ def test_aggregator_quantification_directlfq():
     np.testing.assert_allclose(quant.loc["B", ["s1", "s2"]].to_numpy(dtype=float), [5.0, 6.0], atol=1e-8)
 
 
-@pytest.mark.parametrize("rejected_method", ["median_polish", "directlfq"])
+@pytest.mark.parametrize("rejected_method", ["median_polish", "directlfq", "huber"])
 def test_to_peptide_rejects_matrix_rollups(mdata, rejected_method):
     from msmu._preprocessing._summarise import to_peptide
 

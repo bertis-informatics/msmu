@@ -8,6 +8,13 @@ from git tags via setuptools-scm.
 
 ### Added
 
+- **`agg_method="huber"` for `to_protein` and `to_ptm`.** A Huber M-estimation of the additive
+  peptide + sample model (IRLS, tuning constant 1.345, MAD scale, as `MASS::rlm`; the robust
+  summarization of Sticker et al. 2020 and `MsCoreUtils::robustSummary`). Unlike `median_polish`,
+  peptides seen in one condition only cannot outvote the peptides that link the conditions, so a bait
+  or a protein enriched in one group keeps its fold change (an interactome bait: +8.5 log2 where
+  `median_polish` gave +0.7). Samples not linked to the rest are `NaN` by the same rules as
+  `median_polish`; the level is the median peptide's.
 - **`mm.read` reads any long search-result table a rule document describes.**
   The column mapping comes from apb2's rule and apb-catalog's entries, or
   from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
