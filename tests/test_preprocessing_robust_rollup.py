@@ -29,7 +29,7 @@ def test_an_exactly_additive_matrix_is_recovered():
 
     estimates = _huber_rollup(matrix)
 
-    np.testing.assert_allclose(estimates, sample_effects + np.median(peptide_effects), atol=1e-8)
+    np.testing.assert_allclose(estimates, sample_effects + np.mean(peptide_effects), atol=1e-8)
 
 
 def test_without_outliers_the_fit_stays_within_the_noise_of_least_squares():
@@ -111,10 +111,10 @@ def test_samples_are_kept_or_dropped_by_the_median_polish_rules(matrix):
     np.testing.assert_array_equal(np.isnan(_huber_rollup(matrix)), np.isnan(_median_polish(matrix)))
 
 
-def test_a_group_seen_in_one_sample_takes_the_median_of_its_features():
+def test_a_group_seen_in_one_sample_takes_the_mean_of_its_features():
     matrix = np.array([[20.0, NAN, NAN], [22.0, NAN, NAN], [27.0, NAN, NAN]])
 
-    np.testing.assert_allclose(_huber_rollup(matrix), [22.0, NAN, NAN], equal_nan=True)
+    np.testing.assert_allclose(_huber_rollup(matrix), [23.0, NAN, NAN], equal_nan=True)
 
 
 def test_all_missing_and_single_feature_blocks():
@@ -125,3 +125,62 @@ def test_all_missing_and_single_feature_blocks():
 def test_rejects_a_non_matrix():
     with pytest.raises(ValueError, match="2D"):
         _huber_rollup(np.array([1.0, 2.0]))
+
+
+def _robust_summary_reference(matrix: np.ndarray) -> np.ndarray:
+    """Literal port of ``MsCoreUtils::robustSummary`` with ``MASS::rlm`` defaults, for connected input.
+
+    Design ``~ -1 + sample + feature`` with a sum contrast on the features, ordinary least squares
+    start, then IRLS with the MAD of all residuals, Huber weights and the relative-residual stop.
+    """
+    keep = ~np.all(np.isnan(matrix), axis=1)
+    matrix = matrix[keep]
+    number_of_features, number_of_samples = matrix.shape
+    feature_index, sample_index = np.nonzero(~np.isnan(matrix))
+    values = matrix[feature_index, sample_index]
+    sample_columns = np.eye(number_of_samples)[sample_index]
+    sum_contrast = np.vstack([np.eye(number_of_features - 1), -np.ones(number_of_features - 1)])
+    design = np.hstack([sample_columns, sum_contrast[feature_index]])
+
+    def weighted_fit(weights):
+        root = np.sqrt(weights)
+        coefficients = np.linalg.lstsq(design * root[:, None], values * root, rcond=None)[0]
+        return coefficients, values - design @ coefficients
+
+    coefficients, residuals = weighted_fit(np.ones_like(values))
+    for _ in range(20):
+        scale = np.median(np.abs(residuals)) / 0.6745
+        if scale == 0:
+            break
+        weights = np.minimum(1.0, 1.345 / np.maximum(np.abs(residuals / scale), np.finfo(float).tiny))
+        previous = residuals
+        coefficients, residuals = weighted_fit(weights)
+        if np.sqrt(np.sum((previous - residuals) ** 2) / max(1e-20, np.sum(previous**2))) <= 1e-4:
+            break
+    return coefficients[:number_of_samples]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_matches_a_port_of_robust_summary_on_connected_data(seed):
+    rng = np.random.default_rng(seed)
+    matrix = rng.normal(0, 2, (8, 1)) + rng.normal(20, 1, (1, 6)) + rng.standard_t(2, (8, 6)) * 0.3
+    matrix[rng.random(matrix.shape) < 0.25] = NAN
+    matrix[0] = 21.0 + rng.normal(0, 0.1, 6)  # one complete feature keeps every sample connected
+    # A feature seen once has a zero residual; msmu leaves those out of the scale, rlm does not.
+    matrix = matrix[(~np.isnan(matrix)).sum(axis=1) != 1]
+
+    np.testing.assert_allclose(_huber_rollup(matrix), _robust_summary_reference(matrix), atol=1e-6)
+
+
+def test_features_seen_in_one_sample_do_not_collapse_the_scale():
+    # Ten features seen in the first sample only: their residuals are zero, and counted into the MAD
+    # they would leave a scale of rounding-error size. The two linking features still set the result.
+    matrix = np.full((12, 4), NAN)
+    matrix[:10, 0] = np.linspace(18.0, 23.5, 10)
+    matrix[10] = [18.1, 14.0, NAN, NAN]
+    matrix[11] = [22.1, 16.2, 16.7, 15.0]
+
+    estimates = _huber_rollup(matrix)
+
+    assert -5.9 <= estimates[1] - estimates[0] <= -4.1
+    np.testing.assert_allclose(estimates[3] - estimates[2], -1.7, atol=1e-6)

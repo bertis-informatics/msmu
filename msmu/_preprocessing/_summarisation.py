@@ -442,9 +442,14 @@ def _fit_additive_model(
 def _huber_fit_comparable_samples(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     """Fit the additive model by Huber M-estimation on samples already known to be comparable.
 
-    Iteratively reweighted least squares from the ordinary least-squares fit, as ``MASS::rlm``. The
-    scale is the MAD of the residuals of the features observed in more than one sample: a feature seen
-    once is fitted exactly by its own effect, and its zero residual says nothing about the noise.
+    Iteratively reweighted least squares from the ordinary least-squares fit, as ``MASS::rlm``: the
+    scale is the MAD of the residuals (``median(|r|) / 0.6745``), the weights are Huber's
+    ``min(1, k / |r / scale|)``, and the loop stops on the relative change of the residuals.
+
+    One departure from ``rlm``: the MAD leaves out the features observed in a single sample. Such a
+    feature is fitted exactly by its own effect, so its residual is zero whatever the noise. Counted
+    in, these zeros shrink the scale -- to rounding error once they are half of the cells, where the
+    weights then rest on floating-point noise. Without such features the fit is ``rlm``'s.
     """
     feature_index, sample_index = np.nonzero(~np.isnan(feature_by_sample_matrix))
     values = feature_by_sample_matrix[feature_index, sample_index]
@@ -470,8 +475,9 @@ def _huber_fit_comparable_samples(feature_by_sample_matrix: np.ndarray) -> np.nd
         if change < HUBER_CONVERGENCE_TOLERANCE:
             break
 
-    # Tukey's convention, as in median polish: the level is that of the median feature.
-    return sample_effects + float(np.median(feature_effects))
+    # ``robustSummary`` codes the features with a sum contrast, so its sample coefficient is the
+    # sample effect plus the mean feature effect.
+    return sample_effects + float(np.mean(feature_effects))
 
 
 def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
@@ -486,10 +492,11 @@ def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     Like [`_median_polish`][msmu._preprocessing._summarisation._median_polish], an estimate is returned
     only where it is comparable to the others: a sample not linked to the rest through a feature
     observed in at least two samples, or outside the largest group of linked samples, is ``NaN`` --
-    there the model leaves the difference undetermined. The level follows Tukey's convention (the
-    median feature effect), so on a matrix without missing values it equals the median-polish level
-    convention; ``robustSummary`` reports the mean feature effect instead (sum contrast). Input must be
-    log-space.
+    there the model leaves the difference undetermined (``robustSummary`` drops the inestimable
+    coefficients and reports the rest without this check). Otherwise the fit follows ``robustSummary``:
+    ``MASS::rlm`` defaults, with the scale taken from the features observed in more than one sample,
+    and the level is the mean feature effect (its sum contrast), not the median feature effect of
+    median polish. Input must be log-space.
 
     Args:
         feature_by_sample_matrix (np.ndarray): ``(n_features, n_samples)`` log intensities, NaN missing.
