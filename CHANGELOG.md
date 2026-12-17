@@ -8,6 +8,20 @@ from git tags via setuptools-scm.
 
 ### Added
 
+- **`agg_method="robust"` for `to_peptide`, `to_protein` and `to_ptm`.** A Huber M-estimation of the additive
+  peptide + sample model (IRLS, tuning constant 1.345, MAD scale, as `MASS::rlm`; the robust
+  summarization of Sticker et al. 2020 and `MsCoreUtils::robustSummary`). Unlike `median_polish`,
+  peptides seen in one condition only cannot outvote the peptides that link the conditions, so a bait
+  or a protein enriched in one group keeps its fold change (an interactome bait: +8.5 log2 where
+  `median_polish` gave +0.7). Samples not linked to the rest are `NaN` by the same rules as
+  `median_polish`; otherwise it matches `robustSummary`, including its level (the mean peptide effect).
+- **`mm.pp.to_peptide` accepts the matrix rollups `median_polish`, `directlfq` and `robust`.** They fit a
+  response factor per feature, so a peptide's value no longer jumps where a brighter charge state
+  or PSM is observed in some samples only. The features are built for the call: label-free PSMs are
+  combined per peptide and charge into precursors across runs; TMT PSMs are rolled up within each
+  plex (align plexes afterwards, e.g. with `correct_batch_effect`); a wide `precursor` modality
+  uses its precursors. A sparse PSM matrix is densified one peptide block at a time. `n_jobs`
+  spreads the work over processes.
 - **Rollups count their evidence in `.var` and per sample in layers.** `to_peptide` adds
   `count_precursor` (distinct charges), `count_run` and the rows used for the quantification after
   the purity and `top_n` masks (`count_psm_quantified`, or `count_precursor_quantified` for DIA and
@@ -16,7 +30,6 @@ from git tags via setuptools-scm.
   `shared_peptide`), the layer `count_peptide` and `count_run`, the runs identifying any of its
   peptides in the `psm` (or `precursor`) modality. A protein value from a single peptide in a sample
   is `layers["count_peptide"] == 1` there.
-
 - **`mm.read` reads any long search-result table a rule document describes.**
   The column mapping comes from apb2's rule and apb-catalog's entries, or
   from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,

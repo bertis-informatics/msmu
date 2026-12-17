@@ -46,7 +46,7 @@ def test_to_peptide_summarises_identifications_when_x_is_none():
     assert "q_value" in peptide.var.columns
 
 
-@pytest.mark.parametrize("agg_method", ["median", "median_polish", "directlfq"])
+@pytest.mark.parametrize("agg_method", ["median", "median_polish", "directlfq", "robust"])
 def test_to_protein_keeps_x_none_through_the_whole_rollup(agg_method):
     mdata = mm.pp.infer_protein(mm.pp.to_peptide(_psm_mdata(None)))
 

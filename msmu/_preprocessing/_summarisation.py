@@ -192,7 +192,10 @@ def warn_if_not_log_scale(matrix, context: str) -> None:
     """
     if matrix is None:
         return
-    values = dense_block(matrix) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
+    if isinstance(matrix, SparseQuant):
+        matrix = matrix.matrix
+    # Only the stored values matter here, so a sparse matrix is never densified.
+    values = np.asarray(matrix.data, dtype=float) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
     if values.size == 0:
         return
 
@@ -200,7 +203,7 @@ def warn_if_not_log_scale(matrix, context: str) -> None:
     if np.isfinite(observed_maximum) and observed_maximum > MAX_PLAUSIBLE_LOG2_INTENSITY:
         logger.warning(
             "%s: values reach %.3g, which looks like linear intensity rather than log2. "
-            "Additive rollups (median_polish, directlfq) assume log space -- apply log2_transform first.",
+            "Additive rollups (median_polish, directlfq, robust) assume log space -- apply log2_transform first.",
             context,
             observed_maximum,
         )
@@ -403,12 +406,192 @@ def _median_polish(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     return sample_estimates
 
 
+# Huber M-estimation as in R's ``MASS::rlm`` defaults (the fit behind ``MsCoreUtils::robustSummary``):
+# tuning constant 1.345 (95% efficiency at the normal), scale re-estimated as MAD each iteration, and
+# the same stopping rule on the relative change of the residuals.
+HUBER_TUNING_CONSTANT: float = 1.345
+HUBER_MAX_ITERATIONS: int = 20
+HUBER_CONVERGENCE_TOLERANCE: float = 1e-4
+# Consistency factor that turns the median absolute residual into a normal-scale standard deviation.
+MAD_NORMAL_CONSISTENCY: float = 0.6745
+
+
+def _fit_additive_model(
+    values: np.ndarray, feature_index: np.ndarray, sample_index: np.ndarray, weights: np.ndarray, shape: tuple[int, int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Weighted least squares of ``value = feature_effect + sample_effect`` over the observed cells.
+
+    The feature effects are eliminated from the normal equations, leaving a ``(n_samples, n_samples)``
+    system (the Schur complement), so the cost grows with the samples, not with the cells. The model
+    is unchanged by adding a constant to every sample effect and removing it from every feature
+    effect; the minimum-norm solution picks one, and every quantity returned to callers (a sample
+    effect plus a feature-effect summary) is the same for all of them.
+    """
+    number_of_features, number_of_samples = shape
+    feature_weight = np.bincount(feature_index, weights=weights, minlength=number_of_features)
+    sample_weight = np.bincount(sample_index, weights=weights, minlength=number_of_samples)
+    feature_total = np.bincount(feature_index, weights=weights * values, minlength=number_of_features)
+    sample_total = np.bincount(sample_index, weights=weights * values, minlength=number_of_samples)
+
+    cross = sp.csr_matrix((weights, (feature_index, sample_index)), shape=shape)
+    inverse_feature_weight = sp.diags(1.0 / feature_weight)
+    reduced_system = np.diag(sample_weight) - (cross.T @ inverse_feature_weight @ cross).toarray()
+    reduced_rhs = sample_total - cross.T @ (feature_total / feature_weight)
+    sample_effects = np.linalg.lstsq(reduced_system, reduced_rhs, rcond=None)[0]
+    feature_effects = (feature_total - cross @ sample_effects) / feature_weight
+    return feature_effects, sample_effects
+
+
+def _exactly_fitted_cell_mask(feature_index: np.ndarray, sample_index: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    """Mark the observed cells that the additive model fits exactly, whatever their value.
+
+    Take the features and the samples as nodes and every observed cell as an edge between its feature
+    and its sample. A cell that is the only link between two parts of this graph (a bridge) can always
+    be matched by shifting one part against the other, so its residual is zero: the only observation
+    of a feature, the only observation of a sample, or the one cell joining two blocks of samples.
+    Cells on a cycle are constrained by the other cells of the cycle and keep a real residual.
+
+    Bridges are found with one depth-first pass (Tarjan's low-link), written without recursion.
+    """
+    number_of_features, number_of_samples = shape
+    number_of_cells = feature_index.size
+    exactly_fitted = np.zeros(number_of_cells, dtype=bool)
+    if number_of_cells == number_of_features * number_of_samples and min(shape) >= 2:
+        return exactly_fitted  # a complete matrix has no bridge
+
+    number_of_nodes = number_of_features + number_of_samples
+    neighbours: list[list[tuple[int, int]]] = [[] for _ in range(number_of_nodes)]
+    for cell, (feature, sample) in enumerate(zip(feature_index.tolist(), sample_index.tolist())):
+        sample_node = number_of_features + sample
+        neighbours[feature].append((sample_node, cell))
+        neighbours[sample_node].append((feature, cell))
+
+    discovery = [-1] * number_of_nodes
+    low_link = [0] * number_of_nodes
+    counter = 0
+    for root in range(number_of_nodes):
+        if discovery[root] != -1 or not neighbours[root]:
+            continue
+        discovery[root] = low_link[root] = counter
+        counter += 1
+        stack = [(root, -1, 0)]  # node, cell it was entered through, next neighbour to visit
+        while stack:
+            node, entry_cell, position = stack[-1]
+            if position < len(neighbours[node]):
+                stack[-1] = (node, entry_cell, position + 1)
+                neighbour, cell = neighbours[node][position]
+                if cell == entry_cell:
+                    continue
+                if discovery[neighbour] == -1:
+                    discovery[neighbour] = low_link[neighbour] = counter
+                    counter += 1
+                    stack.append((neighbour, cell, 0))
+                elif discovery[neighbour] < low_link[node]:
+                    low_link[node] = discovery[neighbour]
+            else:
+                stack.pop()
+                if stack:
+                    parent = stack[-1][0]
+                    if low_link[node] < low_link[parent]:
+                        low_link[parent] = low_link[node]
+                    if low_link[node] > discovery[parent]:
+                        exactly_fitted[entry_cell] = True
+    return exactly_fitted
+
+
+def _huber_fit_comparable_samples(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
+    """Fit the additive model by Huber M-estimation on samples already known to be comparable.
+
+    Iteratively reweighted least squares from the ordinary least-squares fit, as ``MASS::rlm``: the
+    scale is the MAD of the residuals (``median(|r|) / 0.6745``), the weights are Huber's
+    ``min(1, k / |r / scale|)``, and the loop stops on the relative change of the residuals.
+
+    One departure from ``rlm``: the MAD leaves out the cells the model fits exactly whatever their
+    value (see ``_exactly_fitted_cell_mask``), such as the only observation of a feature. Their
+    residual is zero by construction, not because the noise is small. Counted in, these zeros shrink
+    the scale -- to rounding error once they are half of the cells, where the weights then rest on
+    floating-point noise and the fit becomes arbitrary. Without such cells the fit is ``rlm``'s.
+    """
+    feature_index, sample_index = np.nonzero(~np.isnan(feature_by_sample_matrix))
+    values = feature_by_sample_matrix[feature_index, sample_index]
+    shape = feature_by_sample_matrix.shape
+    informative_cell_mask = ~_exactly_fitted_cell_mask(feature_index, sample_index, shape)
+
+    weights = np.ones_like(values)
+    feature_effects, sample_effects = _fit_additive_model(values, feature_index, sample_index, weights, shape)
+    residuals = values - feature_effects[feature_index] - sample_effects[sample_index]
+    for _ in range(HUBER_MAX_ITERATIONS):
+        informative_residuals = residuals[informative_cell_mask]
+        if informative_residuals.size == 0:
+            break
+        scale = float(np.median(np.abs(informative_residuals))) / MAD_NORMAL_CONSISTENCY
+        if scale <= 0.0:
+            break
+        standardized = np.abs(residuals) / scale
+        weights = np.minimum(1.0, HUBER_TUNING_CONSTANT / np.maximum(standardized, np.finfo(float).tiny))
+        feature_effects, sample_effects = _fit_additive_model(values, feature_index, sample_index, weights, shape)
+        previous_residuals = residuals
+        residuals = values - feature_effects[feature_index] - sample_effects[sample_index]
+        change = np.sqrt(np.sum((previous_residuals - residuals) ** 2) / max(1e-20, np.sum(previous_residuals**2)))
+        if change < HUBER_CONVERGENCE_TOLERANCE:
+            break
+
+    # ``robustSummary`` codes the features with a sum contrast, so its sample coefficient is the
+    # sample effect plus the mean feature effect.
+    return sample_effects + float(np.mean(feature_effects))
+
+
+def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
+    """Summarize a feature-by-sample matrix to per-sample estimates by Huber M-estimation.
+
+    Fits ``value[feature, sample] = feature_effect + sample_effect + residual`` to the observed cells
+    with Huber weights, the robust summarization of Sticker et al. (2020) and R's
+    ``MsCoreUtils::robustSummary``. Unlike median polish, every feature carries its own effect in one
+    joint fit, so a feature observed only in some samples (a peptide seen in one condition) informs the
+    differences among those samples and cannot outvote the features that link them to the rest.
+
+    Like [`_median_polish`][msmu._preprocessing._summarisation._median_polish], an estimate is returned
+    only where it is comparable to the others: a sample not linked to the rest through a feature
+    observed in at least two samples, or outside the largest group of linked samples, is ``NaN`` --
+    there the model leaves the difference undetermined (``robustSummary`` drops the inestimable
+    coefficients and reports the rest without this check). Otherwise the fit follows ``robustSummary``:
+    ``MASS::rlm`` defaults, with the scale taken from the cells the model does not fit exactly,
+    and the level is the mean feature effect (its sum contrast), not the median feature effect of
+    median polish. Input must be log-space.
+
+    Args:
+        feature_by_sample_matrix (np.ndarray): ``(n_features, n_samples)`` log intensities, NaN missing.
+
+    Returns:
+        np.ndarray: per-sample estimates, length ``n_samples``.
+    """
+    input_matrix = np.asarray(feature_by_sample_matrix, dtype=float)
+    if input_matrix.ndim != 2:
+        raise ValueError("robust rollup expects a 2D feature-by-sample matrix.")
+
+    sample_estimates = np.full(input_matrix.shape[1], np.nan, dtype=float)
+    observed_matrix = input_matrix[~np.all(np.isnan(input_matrix), axis=1)]
+    if observed_matrix.shape[0] == 0:
+        return sample_estimates
+
+    observed_cell_mask = ~np.isnan(observed_matrix)
+    comparable_sample_mask = _comparable_sample_mask(observed_cell_mask[_comparable_feature_mask(observed_cell_mask)])
+    if not comparable_sample_mask.any():
+        return sample_estimates
+
+    comparable_matrix = observed_matrix[:, comparable_sample_mask]
+    comparable_matrix = comparable_matrix[~np.all(np.isnan(comparable_matrix), axis=1)]
+    sample_estimates[comparable_sample_mask] = _huber_fit_comparable_samples(comparable_matrix)
+    return sample_estimates
+
+
 # Rollups that consume a group's whole feature-by-sample submatrix rather than reducing each column
 # independently. Both fit an additive model and so require log-space input; keeping the mapping here
 # gives the aggregator and the callers that must warn about scale a single source of truth.
 MATRIX_ROLLUP_FUNCTIONS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
     "median_polish": _median_polish,
     "directlfq": _directlfq_rollup,
+    "robust": _huber_rollup,
 }
 MATRIX_ROLLUP_METHODS: tuple[str, ...] = tuple(MATRIX_ROLLUP_FUNCTIONS)
 
@@ -444,24 +627,116 @@ def apply_matrix_rollup(
     boundaries = np.cumsum(np.bincount(codes, minlength=len(groups)))[:-1]
     blocks = np.split(values[order], boundaries)
 
-    if n_jobs == 1 or len(blocks) < 2:
-        estimates = _roll_up_blocks(method, blocks)
-    else:
-        from concurrent.futures import ProcessPoolExecutor
-
-        number_of_chunks = min(len(blocks), n_jobs * 4)
-        chunk_bounds = np.linspace(0, len(blocks), number_of_chunks + 1).astype(int)
-        chunks = [blocks[start:stop] for start, stop in zip(chunk_bounds[:-1], chunk_bounds[1:])]
-        with ProcessPoolExecutor(max_workers=n_jobs) as executor:
-            estimates = [
-                estimate
-                for chunk_estimates in executor.map(_roll_up_blocks, [method] * len(chunks), chunks)
-                for estimate in chunk_estimates
-            ]
+    estimates = _roll_up_all_blocks(method, blocks, n_jobs)
 
     number_of_samples = values.shape[1]
     stacked = np.vstack(estimates) if estimates else np.empty((0, number_of_samples))
     return pd.Index(groups), stacked
+
+
+def _roll_up_all_blocks(method: str, blocks: list[np.ndarray], n_jobs: int) -> list[np.ndarray]:
+    """Roll up every block, in order, in this process or spread over ``n_jobs`` worker processes."""
+    if n_jobs < 1:
+        raise ValueError(f"n_jobs should be 1 or more, got {n_jobs}.")
+    if n_jobs == 1 or len(blocks) < 2:
+        return _roll_up_blocks(method, blocks)
+
+    from concurrent.futures import ProcessPoolExecutor
+
+    number_of_chunks = min(len(blocks), n_jobs * 4)
+    chunk_bounds = np.linspace(0, len(blocks), number_of_chunks + 1).astype(int)
+    chunks = [blocks[start:stop] for start, stop in zip(chunk_bounds[:-1], chunk_bounds[1:])]
+    with ProcessPoolExecutor(max_workers=n_jobs) as executor:
+        return [
+            estimate
+            for chunk_estimates in executor.map(_roll_up_blocks, [method] * len(chunks), chunks)
+            for estimate in chunk_estimates
+        ]
+
+
+def _observation_components(observed: sp.spmatrix) -> tuple[np.ndarray, np.ndarray]:
+    """Connected components of the feature-sample observation graph.
+
+    Two samples are in one component when a chain of features observed in both links them. In a
+    block-diagonal TMT matrix the components are the plexes; a label-free matrix of precursors
+    observed across runs is usually one component.
+
+    Returns:
+        ``(feature_components, sample_components)``; a sample observed in no feature gets ``-1``.
+    """
+    number_of_features, number_of_samples = observed.shape
+    coo = observed.tocoo()
+    graph = sp.coo_matrix(
+        (np.ones(len(coo.row)), (coo.row, number_of_features + coo.col)),
+        shape=(number_of_features + number_of_samples,) * 2,
+    )
+    _, labels = connected_components(graph, directed=False)
+    sample_components = labels[number_of_features:].copy()
+    sample_components[np.bincount(coo.col, minlength=number_of_samples) == 0] = -1
+    return labels[:number_of_features], sample_components
+
+
+def roll_up_feature_blocks(feature_by_sample, group_keys, method: str, n_jobs: int = 1) -> tuple[pd.Index, np.ndarray]:
+    """Roll up features into groups with a matrix rollup, one comparable block at a time.
+
+    Features that are never observed in the same samples as each other -- the plexes of a TMT study
+    -- cannot be placed on one scale by a feature-plus-sample model, so each group is rolled up
+    separately within every component of the observation graph (see :func:`_observation_components`)
+    and only over that component's samples. A group's estimates in different components are therefore
+    on different scales, as the plexes themselves are; align them afterwards (e.g., by
+    [`correct_batch_effect`][msmu.pp.correct_batch_effect]). Only one group's block within one
+    component is ever dense, so a sparse block-diagonal matrix is never densified as a whole.
+
+    Args:
+        feature_by_sample: ``(n_features, n_samples)`` sparse matrix (stored cells are the observed
+            ones) or dense array (NaN = missing), in log space.
+        group_keys: group of each feature.
+        method: a key of ``MATRIX_ROLLUP_FUNCTIONS``.
+        n_jobs: worker processes; the result does not depend on it.
+
+    Returns:
+        ``(groups, estimates)``: groups in sorted order, estimates ``(n_groups, n_samples)``.
+    """
+    if sp.issparse(feature_by_sample):
+        matrix = feature_by_sample.tocsr()
+        observed = matrix.copy()
+        observed.data = np.isfinite(observed.data).astype(float)
+        observed.eliminate_zeros()
+    else:
+        matrix = np.asarray(feature_by_sample, dtype=float)
+        observed = sp.csr_matrix(np.isfinite(matrix).astype(float))
+    number_of_samples = matrix.shape[1]
+
+    codes, groups = pd.factorize(pd.Series(group_keys), sort=True)
+    if isinstance(groups, pd.CategoricalIndex):
+        groups = pd.Index(groups.astype(object))
+    feature_components, sample_components = _observation_components(observed)
+    samples_by_component = pd.Series(np.arange(number_of_samples)).groupby(sample_components).indices
+
+    # One block per (group, component): the group's features in that component, over its samples.
+    keep = (codes >= 0) & (np.asarray(observed.sum(axis=1)).ravel() > 0)
+    feature_indices = np.flatnonzero(keep)
+    pair_frame = pd.DataFrame(
+        {"group": codes[feature_indices], "component": feature_components[feature_indices], "feature": feature_indices}
+    )
+    estimates = np.full((len(groups), number_of_samples), np.nan)
+    blocks: list[np.ndarray] = []
+    targets: list[tuple[int, np.ndarray]] = []
+    for (group_code, component), rows in pair_frame.groupby(["group", "component"], sort=True)["feature"]:
+        columns = samples_by_component[component]
+        # Rows first: slicing rows of a CSR matrix is cheap, slicing its columns is not.
+        block = dense_block(matrix[rows.to_numpy()], col_indices=columns)
+        if block.shape[0] == 1 and np.isfinite(block).sum() >= 2:
+            # One feature seen in two or more samples: both rollups return its own values, so skip
+            # the fit (most TMT peptides). Seen once, directlfq returns NaN, so it goes through.
+            estimates[group_code, columns] = block[0]
+            continue
+        blocks.append(block)
+        targets.append((group_code, columns))
+
+    for (group_code, columns), block_estimates in zip(targets, _roll_up_all_blocks(method, blocks, n_jobs)):
+        estimates[group_code, columns] = block_estimates
+    return pd.Index(groups), estimates
 
 
 # How each ``rank_method`` scores a feature from its observed values across the samples.
@@ -664,7 +939,7 @@ class Aggregator:
         self,
         identification_df: pd.DataFrame,
         quantification_df: "pd.DataFrame | SparseQuant | None",
-        agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"],
+        agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "robust"],
         score_method: Literal["best_pep"],
         n_jobs: int = 1,
     ) -> None:
@@ -672,10 +947,14 @@ class Aggregator:
         # ``None`` when the source modality carries no quantification (``.X is None``): only the
         # identifications are aggregated then.
         self._quant_df = None if quantification_df is None else quantification_df.copy()
-        self._agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"] = agg_method
+        self._agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "robust"] = agg_method
         self._score_method: Literal["best_pep"] = score_method
         # Worker processes for the matrix rollups (median_polish, directlfq).
         self._n_jobs: int = n_jobs
+        # Rows sharing a key form one feature of a peptide matrix rollup (see to_peptide); None: each row.
+        self._feature_key = None
+        # Peptide rollups build features and roll them up per comparable block of samples.
+        self._rolls_up_feature_blocks: bool = False
 
         self._id_agg_dict: dict = dict()  # placeholder
         self._col_to_groupby: str = ""  # placeholder
@@ -690,6 +969,8 @@ class Aggregator:
         protein_col,
         peptide_col,
         should_count_psm: bool = True,
+        n_jobs: int = 1,
+        feature_key=None,
     ):
         """
         Create a peptide-level aggregator.
@@ -702,7 +983,10 @@ class Aggregator:
             quantification_df,
             agg_method,
             score_method,
+            n_jobs=n_jobs,
         )
+        aggregator._feature_key = feature_key
+        aggregator._rolls_up_feature_blocks = True
         aggregator._col_to_groupby = peptide_col
         aggregator._protein_col = protein_col
         aggregator._id_agg_dict = {
@@ -797,6 +1081,8 @@ class Aggregator:
         """
         if self._quant_df is None:
             return None
+        if self._agg_method in MATRIX_ROLLUP_FUNCTIONS and self._rolls_up_feature_blocks:
+            return self._aggregate_quantification_by_feature_blocks()
         if isinstance(self._quant_df, SparseQuant):
             return self._aggregate_quantification_sparse()
 
@@ -827,6 +1113,38 @@ class Aggregator:
 
         return agg_quant_df
 
+    def _aggregate_quantification_by_feature_blocks(self) -> pd.DataFrame:
+        """Roll up peptides with a matrix rollup over features built for the purpose.
+
+        With a ``feature_key`` (label-free PSMs: peptide and charge), the rows sharing a key are first
+        reduced to one feature per sample by their median -- a precursor observed across runs, which
+        is what the model compares. Without one, each row is a feature (TMT PSMs, observed in every
+        channel of their plex; precursors of a wide modality). The features are then rolled up per
+        peptide within each comparable block of samples (:func:`roll_up_feature_blocks`). The
+        features exist only for this computation.
+        """
+        row_groups = self._id_df[self._col_to_groupby].to_numpy()
+        if isinstance(self._quant_df, SparseQuant):
+            sample_by_feature = self._quant_df.matrix
+            sample_names = list(self._quant_df.sample_names)
+        else:
+            sample_names = [column for column in self._quant_df.columns if column != self._col_to_groupby]
+            sample_by_feature = self._quant_df[sample_names].to_numpy(dtype=float).T
+
+        if self._feature_key is not None:
+            feature_keys = np.asarray(self._feature_key)
+            keys, feature_by_sample = aggregate_features_by_group(sample_by_feature, feature_keys, "median")
+            group_of_key = pd.Series(row_groups).groupby(feature_keys, sort=True).first()
+            feature_groups = group_of_key.reindex(keys).to_numpy()
+        else:
+            feature_by_sample = sample_by_feature.T
+            feature_groups = row_groups
+
+        groups, estimates = roll_up_feature_blocks(feature_by_sample, feature_groups, self._agg_method, self._n_jobs)
+        group_order = self._id_df.groupby(self._col_to_groupby, observed=True).size().index
+        aggregated = pd.DataFrame(estimates, index=groups, columns=sample_names).reindex(group_order)
+        return aggregated.rename_axis(index=None)
+
     def _aggregate_quantification_sparse(self) -> pd.DataFrame:
         """Aggregate a sparse block-diagonal quantification per group without densifying it.
 
@@ -836,8 +1154,7 @@ class Aggregator:
         aligns positionally with the aggregated identifications downstream.
         """
         if self._agg_method not in ("median", "mean", "sum"):
-            # median_polish / directlfq are peptide->protein matrix rollups and are never applied
-            # to the sparse PSM level; they run on the (dense) peptide modality in to_protein.
+            # The matrix rollups take their own path (_aggregate_quantification_by_feature_blocks).
             raise NotImplementedError(
                 f"Sparse quantification supports agg_method in ('median', 'mean', 'sum'); "
                 f"got {self._agg_method!r}."
