@@ -8,6 +8,15 @@ from git tags via setuptools-scm.
 
 ### Added
 
+- **Rollups count their evidence in `.var` and per sample in layers.** `to_peptide` adds
+  `count_precursor` (distinct charges), `count_run` and the rows used for the quantification after
+  the purity and `top_n` masks (`count_psm_quantified`, or `count_precursor_quantified` for DIA and
+  a wide `precursor` modality), with the same count per sample in the layer `count_psm` or
+  `count_precursor`. `to_protein` adds `count_peptide_quantified` (after `top_n` and
+  `shared_peptide`), the layer `count_peptide` and `count_run`, the runs identifying any of its
+  peptides in the `psm` (or `precursor`) modality. A protein value from a single peptide in a sample
+  is `layers["count_peptide"] == 1` there.
+
 - **`mm.read` reads any long search-result table a rule document describes.**
   The column mapping comes from apb2's rule and apb-catalog's entries, or
   from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
@@ -48,6 +57,10 @@ from git tags via setuptools-scm.
   table or of `.obs`, as in `apply_sdrf_to_obs`.
 
 ### Changed
+
+- **A DIA `psm` modality gives no `count_psm`.** Its rows are one run's precursor each, so the
+  former `count_psm` counted precursor-run pairs; `count_precursor` and `count_run` replace it, at
+  the peptide and protein level (`to_ptm` drops it with them).
 
 - **A read of identifications only leaves `.X` as `None`.** The `psm` of a label-free DDA read
   (Sage `results.sage.tsv`, with or without `lfq.tsv`, and any read without a quantification) held

@@ -53,6 +53,33 @@ In each column sweep, every peptide casts a vote on how far a sample sits from i
 
 Any two non-`NaN` values of a protein are therefore on one scale, and their differences are those of `medpolish` on the peptides quantified in more than one sample -- in a 1 vs 1 run, the median log2 ratio of the shared peptides, as in MaxLFQ. A block in which every peptide is quantified in at least two samples gives exactly the `medpolish` result. The level of a protein follows Tukey's convention (the median peptide effect is zero), so it is the level of the protein's typical peptide: it compares a protein across samples, not proteins within a sample -- that needs a level corrected for protein size, which this rollup does not provide. As in MaxLFQ and DirectLFQ, a difference carried by a single shared peptide is kept (noisy, but estimable), and a peptide's absence from a sample is not used as information.
 
+## Evidence counts
+
+Next to PEP and q-value, the rollups count the evidence behind each feature. Identification counts
+use every row left after [`filter`](../reference/pp/filter.md); the purity threshold and `top_n` mask
+only the quantification, so they change the quantification counts and not the identification
+counts.
+
+| Level | `.var` column | Counts |
+| --- | --- | --- |
+| peptide | `count_psm` | PSMs; only from a DDA or TMT `psm` modality |
+| peptide | `count_precursor` | precursors: distinct charges |
+| peptide | `count_run` | runs (raw files) identifying the peptide |
+| peptide | `count_psm_quantified` | PSMs with a value used for the quantification (DDA, TMT) |
+| peptide | `count_precursor_quantified` | precursors with a value used for the quantification (DIA, wide `precursor`) |
+| protein | `count_psm` | sum of the peptides' `count_psm` |
+| protein | `count_stripped_peptide` | distinct peptide sequences |
+| protein | `count_peptide_quantified` | peptides with a value used for the quantification (after `top_n` and `shared_peptide`) |
+| protein | `count_run` | runs identifying any of the protein's peptides, read from the `psm` (or `precursor`) modality |
+
+A row of a DIA `psm` modality is one run's precursor, not a spectrum, so DIA has no `count_psm`.
+
+The quantification counts are also written per sample, as a layer of the same shape as `.X`:
+`count_psm` (DDA, TMT) or `count_precursor` (DIA) at the peptide level and `count_peptide` at the
+protein level hold how many inputs had a value in that sample. A protein value resting on one
+peptide in a sample is `protein.layers["count_peptide"] == 1` there. Without quantification
+(`.X is None`) there are no quantification counts and no layers.
+
 ## Identification q-values and tied PEPs
 
 With `calculate_q=True` and decoys in `.var`, [`to_peptide()`](../reference/pp/to_peptide.md) and

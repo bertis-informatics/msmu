@@ -134,6 +134,16 @@ def test_wide_precursor_rolls_up_to_the_long_psm_quantification_and_scores(score
             np.testing.assert_array_equal(
                 wide_result[level].var[score_column].to_numpy(), long_result[level].var[score_column].to_numpy()
             )
-        # A wide variable is a precursor, not an identification, so identifications are not counted.
-        assert "count_psm" in long_result[level].var.columns
+        # A DIA row is one run's precursor and a wide variable a precursor: neither is a PSM, and the
+        # evidence counts do not depend on the layout.
+        assert "count_psm" not in long_result[level].var.columns
         assert "count_psm" not in wide_result[level].var.columns
+        count_columns = [column for column in long_result[level].var.columns if column.startswith("count_")]
+        assert count_columns == [column for column in wide_result[level].var.columns if column.startswith("count_")]
+        assert "count_run" in count_columns
+        pd.testing.assert_frame_equal(wide_result[level].var[count_columns], long_result[level].var[count_columns])
+        count_layers = [name for name in long_result[level].layers.keys() if name is not None]
+        assert count_layers == ["count_precursor" if level == "peptide" else "count_peptide"]
+        assert count_layers == [name for name in wide_result[level].layers.keys() if name is not None]
+        for layer_name in count_layers:
+            np.testing.assert_array_equal(wide_result[level].layers[layer_name], long_result[level].layers[layer_name])

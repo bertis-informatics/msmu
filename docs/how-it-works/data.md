@@ -230,7 +230,8 @@ The workflow differs from the long one in two places:
   [Filter](filter.md#filtering_cells).
 - **[`to_peptide`](../reference/pp/to_peptide.md) summarizes `precursor` when there is no `psm`.**
   The peptide `PEP` is the best value of the `PEP` layer over the peptide's precursors and runs,
-  and q-values follow when decoys are present. `count_psm` is not produced.
+  and q-values follow when decoys are present. A precursor is not a PSM, so `count_psm` is not
+  produced; the precursors and runs are counted as from a DIA `psm` modality.
 
 ```python
 mdata = mm.read_h5mu("path/to/wide_precursor.h5mu")

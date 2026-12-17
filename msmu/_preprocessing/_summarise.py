@@ -1,6 +1,7 @@
 import warnings
 
 import anndata as ad
+import numpy as np
 import pandas as pd
 
 from .._utils._anndata import _drop_decoy_features, _get_target_feature_mask
@@ -14,8 +15,14 @@ from ._summarisation import (
     Aggregator,
     Multisite,
     PtmSummarisationPrep,
+    CHARGE_COLUMN,
     Scorer,
+    SparseQuant,
     SummarisationPrep,
+    count_distinct_by_group,
+    count_observed_features_by_group,
+    identified_runs,
+    observed_quantification,
     warn_if_not_log_scale,
 )
 from .._statistics._target_decoy_q import estimate_q_values
@@ -76,6 +83,12 @@ def to_peptide(
     best value of the `PEP` layer over the peptide's precursors and runs, and q-values are calculated
     from it as for `psm`. Without a `PEP` layer only the quantification is summarized. `count_psm` is
     not produced.
+
+    Evidence is counted in `.var`: `count_psm` (DDA and TMT `psm` only; a DIA row is one run's
+    precursor), `count_precursor` (distinct charges), `count_run`, and the rows with a value used for
+    the quantification after the purity and `top_n` masks (`count_psm_quantified`, or
+    `count_precursor_quantified` without PSMs). The same inputs are counted per sample in the layer
+    `count_psm` or `count_precursor`.
 
     A source without quantification (`.X is None`, e.g., a PSM table of identifications only) is
     summarized on its identifications alone, and the peptide `.X` is `None` too.
@@ -155,6 +168,9 @@ def to_peptide(
             adata_to_summarise.layers[PEP_COLUMN], score_method
         )
 
+    # A row of a DIA `psm` modality is one run's precursor, not a spectrum, and a `precursor` variable
+    # is a precursor: only a DDA (or TMT) `psm` row is counted as a PSM.
+    counts_psm = source_modality == PSM_MODALITY and source_status.acquisition != "dia"
     aggregator = Aggregator.peptide(
         identification_df=identification_df,
         quantification_df=quantification_df,
@@ -162,13 +178,21 @@ def to_peptide(
         score_method=score_method,
         protein_col=_protein_col,
         peptide_col=_peptide_col,
-        should_count_psm=source_modality == PSM_MODALITY,
+        should_count_psm=counts_psm,
     )
 
     # Aggregate identification and quantification data
     if not source_status.has_var:
         raise ValueError(f"The '{source_modality}' modality has no features (.var is empty); nothing to summarize.")
     ident_df_agg = aggregator.aggregate_identification()
+    ident_df_agg, count_layers = _add_peptide_evidence(
+        ident_df_agg,
+        identification_df=identification_df,
+        quantification_df=quantification_df,
+        source_adata=adata_to_summarise,
+        source_modality=source_modality,
+        counts_psm=counts_psm,
+    )
 
     if calculate_q:
         ident_df_agg = _add_q_values(
@@ -205,6 +229,7 @@ def to_peptide(
     else:  # all other cases
         logger.info("Building new peptide quantification data.")
         peptide_adata = _build_summarised_adata(quant_df_agg, ident_df_agg, adata_to_summarise.obs_names)
+        _set_count_layers(peptide_adata, count_layers)
 
         # add modality
         mdata = add_modality(mdata=mdata, adata=peptide_adata, mod_name="peptide")
@@ -221,6 +246,116 @@ def _build_summarised_adata(
     if quantification_df is None:
         return ad.AnnData(X=None, obs=pd.DataFrame(index=obs_names), var=identification_df)
     return ad.AnnData(X=quantification_df.T, var=identification_df)
+
+
+def _add_peptide_evidence(
+    peptide_var: pd.DataFrame,
+    identification_df: pd.DataFrame,
+    quantification_df: pd.DataFrame | SparseQuant | None,
+    source_adata: ad.AnnData,
+    source_modality: str,
+    counts_psm: bool,
+) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """Add the peptide evidence counts to the aggregated identifications.
+
+    Returns the identifications with ``count_precursor``, ``count_run`` and the number of
+    quantification inputs (``count_psm_quantified``, or ``count_precursor_quantified`` where rows are
+    not PSMs), and the per-sample count of those inputs as ``(groups, samples)`` arrays by layer name.
+    """
+    groups = peptide_var.index
+    peptide_keys = identification_df["peptide"]
+    has_charge = CHARGE_COLUMN in identification_df.columns and identification_df[CHARGE_COLUMN].notna().any()
+
+    def count_precursors(rows: pd.DataFrame) -> pd.Series:
+        if has_charge:
+            return count_distinct_by_group(rows, "peptide", CHARGE_COLUMN, groups)
+        # A wide `precursor` variable is a precursor even when its charge is unknown.
+        return rows.groupby("peptide", observed=True).size().reindex(groups, fill_value=0).astype(np.int64)
+
+    counts: dict[str, pd.Series] = {}
+    count_layers: dict[str, np.ndarray] = {}
+    if has_charge or source_modality == PRECURSOR_MODALITY:
+        counts["count_precursor"] = count_precursors(identification_df)
+    runs = identified_runs(source_adata, is_wide=source_modality == PRECURSOR_MODALITY)
+    if runs is not None:
+        counts["count_run"] = count_distinct_by_group(runs, "peptide", "run", groups)
+
+    if quantification_df is not None:
+        observed = observed_quantification(quantification_df)
+        is_input = np.asarray(observed.getnnz(axis=1) > 0)
+        input_rows = identification_df.loc[is_input]
+        per_sample = count_observed_features_by_group(observed, peptide_keys, groups)
+        if counts_psm:
+            counts["count_psm_quantified"] = (
+                input_rows.groupby("peptide", observed=True).size().reindex(groups, fill_value=0).astype(np.int64)
+            )
+            count_layers["count_psm"] = per_sample
+        elif has_charge or source_modality == PRECURSOR_MODALITY:
+            counts["count_precursor_quantified"] = count_precursors(input_rows)
+            count_layers["count_precursor"] = per_sample
+
+    order = ["count_psm_quantified", "count_precursor", "count_precursor_quantified", "count_run"]
+    anchor = "count_psm" if "count_psm" in peptide_var.columns else "stripped_peptide"
+    return _insert_after(peptide_var, anchor, {name: counts[name] for name in order if name in counts}), count_layers
+
+
+def _add_protein_evidence(
+    protein_var: pd.DataFrame,
+    identification_df: pd.DataFrame,
+    quantification_df: pd.DataFrame | SparseQuant | None,
+    peptide_to_protein: pd.Series,
+    source_mdata: md.MuData,
+) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """Add the protein evidence counts to the aggregated identifications.
+
+    ``count_peptide_quantified`` and the per-sample ``count_peptide`` count the peptides with an
+    observed value after ``top_n``; ``count_run`` counts the runs in which any of the protein's
+    peptides is identified, read from the `psm` (or wide `precursor`) modality still in the `MuData`.
+    """
+    groups = protein_var.index
+    protein_keys = identification_df[peptide_to_protein.name]
+    counts: dict[str, pd.Series] = {}
+    count_layers: dict[str, np.ndarray] = {}
+    if quantification_df is not None:
+        observed = observed_quantification(quantification_df)
+        is_input = np.asarray(observed.getnnz(axis=1) > 0)
+        counts["count_peptide_quantified"] = (
+            protein_keys[is_input].value_counts().reindex(groups, fill_value=0).astype(np.int64)
+        )
+        count_layers["count_peptide"] = count_observed_features_by_group(observed, protein_keys, groups)
+
+    source_modalities = [name for name in (PSM_MODALITY, PRECURSOR_MODALITY) if name in source_mdata.mod]
+    runs = None
+    if len(source_modalities) == 1:
+        source_modality = source_modalities[0]
+        runs = identified_runs(
+            get_anndata_mod(source_mdata, source_modality), is_wide=source_modality == PRECURSOR_MODALITY
+        )
+    if runs is not None:
+        runs["protein"] = runs["peptide"].map(peptide_to_protein)
+        runs = runs.dropna(subset=["protein"])
+        if len(runs):
+            counts["count_run"] = count_distinct_by_group(runs, "protein", "run", groups)
+        else:
+            logger.debug("No PSM of the source modality maps to a peptide; count_run is not added.")
+
+    anchor = "count_stripped_peptide" if "count_stripped_peptide" in protein_var.columns else ""
+    return _insert_after(protein_var, anchor, counts), count_layers
+
+
+def _insert_after(table: pd.DataFrame, anchor: str, columns: dict[str, pd.Series]) -> pd.DataFrame:
+    """``table`` with ``columns`` inserted after ``anchor``, or appended where ``anchor`` is absent."""
+    table = table.drop(columns=[name for name in columns if name in table.columns])
+    position = table.columns.get_loc(anchor) + 1 if anchor in table.columns else len(table.columns)
+    for offset, (name, values) in enumerate(columns.items()):
+        table.insert(position + offset, name, values.to_numpy())
+    return table
+
+
+def _set_count_layers(adata: ad.AnnData, count_layers: dict[str, np.ndarray]) -> None:
+    """Store per-sample counts, ``(groups, samples)`` arrays, as layers of the rollup result."""
+    for name, counts in count_layers.items():
+        adata.layers[name] = counts.T
 
 
 def _add_q_values(
@@ -294,7 +429,7 @@ def to_protein(
         n_jobs: Number of worker processes for `"median_polish"` and `"directlfq"`, which roll up each protein group separately. The result does not depend on it. Defaults to `1`.
 
     Returns:
-        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`. A peptide modality without quantification (`.X is None`) gives a protein `.X` of `None`.
+        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`. A peptide modality without quantification (`.X is None`) gives a protein `.X` of `None`. `.var["count_peptide_quantified"]` and the layer `count_peptide` count the peptides with a value used for the quantification (overall and per sample), and `.var["count_run"]` the runs identifying any of the protein's peptides, read from the `psm` or `precursor` modality.
 
     Notes:
         q-values are estimated over the rows this call returns. [`adjust_ptm_by_protein`][msmu.pp.adjust_ptm_by_protein] and `select_repr_protein` expect rows of unique peptides, so filter a `"keep"` result before them.
@@ -352,6 +487,13 @@ def to_protein(
 
     # Aggregate identification
     ident_df_agg = aggregator.aggregate_identification()
+    ident_df_agg, count_layers = _add_protein_evidence(
+        ident_df_agg,
+        identification_df=identification_df,
+        quantification_df=quantification_df,
+        peptide_to_protein=adata_to_summarise.var[_protein_col],
+        source_mdata=original_mdata,
+    )
     if calculate_q:
         ident_df_agg = _add_q_values(
             ident_df_agg, level_name="Protein", source_adata=adata_to_summarise, source_modality="peptide"
@@ -363,6 +505,7 @@ def to_protein(
 
     # build protein-level anndata
     protein_adata = _build_summarised_adata(quant_df_agg, ident_df_agg, adata_to_summarise.obs_names)
+    _set_count_layers(protein_adata, count_layers)
 
     # add modality
     mdata = add_modality(mdata=original_mdata, adata=protein_adata, mod_name="protein")
