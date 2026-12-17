@@ -484,7 +484,7 @@ def test_filter_equals_add_filter_then_apply_filter(filter_mdata, condition):
 
 
 def test_filter_stores_no_mask_and_is_logged_under_its_name(filter_mdata):
-    filtered = mm.pp.filter(filter_mdata, "psm", "var", "score", "gt", 15.0)
+    filtered = mm.pp.filter(filter_mdata, "psm", on="var", column="score", keep="gt", value=15.0)
 
     assert "filter" not in filtered["psm"].varm
     assert "filter" not in filtered["psm"].obsm
@@ -518,7 +518,7 @@ def test_filter_rejects_the_sources_add_filter_rejects(filter_mdata, arguments, 
 
 def test_filter_keeps_a_pending_mask_aligned_with_the_kept_rows(filter_mdata):
     pending = add_filter(filter_mdata, "psm", "score", "lt", 28.0)
-    filtered = mm.pp.filter(pending, "psm", "var", "score", "gt", 15.0)
+    filtered = mm.pp.filter(pending, "psm", on="var", column="score", keep="gt", value=15.0)
     assert filtered["psm"].varm["filter"].index.tolist() == ["v2", "v3", "d2", "d3"]
 
     applied = apply_filter(filtered, "psm")
@@ -528,7 +528,7 @@ def test_filter_keeps_a_pending_mask_aligned_with_the_kept_rows(filter_mdata):
 def test_filter_removes_a_decoy_without_a_value_like_a_target(filter_mdata):
     filter_mdata["psm"].var["score"] = [10.0, np.nan, 30.0, 5.0, np.nan, 30.0]
 
-    filtered = mm.pp.filter(filter_mdata, "psm", "var", "score", "gt", 0.0)
+    filtered = mm.pp.filter(filter_mdata, "psm", on="var", column="score", keep="gt", value=0.0)
 
     assert filtered["psm"].var_names.tolist() == ["v1", "v3", "d1", "d3"]
 
@@ -536,7 +536,7 @@ def test_filter_removes_a_decoy_without_a_value_like_a_target(filter_mdata):
 def test_filter_without_decoys_keeps_every_decoy_on_a_variable_condition(filter_mdata):
     filter_mdata["psm"].var.loc["d2", "score"] = np.nan
 
-    filtered = mm.pp.filter(filter_mdata, "psm", "var", "score", "gt", 15.0, include_decoy=False)
+    filtered = mm.pp.filter(filter_mdata, "psm", on="var", column="score", keep="gt", value=15.0, include_decoy=False)
 
     assert filtered["psm"].var_names.tolist() == ["v2", "v3", "d1", "d2", "d3"]
 
@@ -547,16 +547,16 @@ def test_filter_without_decoys_is_refused_on_observations(filter_mdata, on, key)
     filter_mdata["psm"].obsm["qc"] = pd.DataFrame({"score": [1.0, 0.0]}, index=filter_mdata["psm"].obs_names)
 
     with pytest.raises(ValueError, match="include_decoy=False applies to variable and layer filters"):
-        mm.pp.filter(filter_mdata, "psm", on, "score", "gt", 0.5, key=key, include_decoy=False)
+        mm.pp.filter(filter_mdata, "psm", on=on, column="score", keep="gt", value=0.5, key=key, include_decoy=False)
 
 
 def test_filter_warns_when_it_removes_the_last_decoy(filter_mdata, caplog):
     caplog.set_level(logging.WARNING, logger="msmu")
 
-    mm.pp.filter(filter_mdata, "psm", "var", "score", "lt", 25.0)
+    mm.pp.filter(filter_mdata, "psm", on="var", column="score", keep="lt", value=25.0)
     assert "removed every decoy" not in caplog.text
 
-    only_v2 = mm.pp.filter(filter_mdata, "psm", "var", "score", "eq", 20.0)
+    only_v2 = mm.pp.filter(filter_mdata, "psm", on="var", column="score", keep="eq", value=20.0)
     assert only_v2["psm"].var_names.tolist() == ["v2"]
     assert "The filter removed every decoy of psm" in caplog.text
 
@@ -564,7 +564,7 @@ def test_filter_warns_when_it_removes_the_last_decoy(filter_mdata, caplog):
 def test_filter_on_the_decoy_column_removes_the_decoys_without_a_warning(filter_mdata, caplog):
     caplog.set_level(logging.WARNING, logger="msmu")
 
-    targets_only = mm.pp.filter(filter_mdata, "psm", "var", "decoy", "eq", 0)
+    targets_only = mm.pp.filter(filter_mdata, "psm", on="var", column="decoy", keep="eq", value=0)
 
     assert targets_only["psm"].var_names.tolist() == ["v1", "v2", "v3"]
     assert "removed every decoy" not in caplog.text
@@ -580,7 +580,7 @@ def test_apply_filter_warns_when_it_removes_the_last_decoy(filter_mdata, caplog)
 
 
 def test_filter_on_layers_empties_failing_cells_and_drops_emptied_variables(wide_precursor_mdata):
-    filtered = mm.pp.filter(wide_precursor_mdata, "precursor", "layers", "q_value", "lt", 0.01)
+    filtered = mm.pp.filter(wide_precursor_mdata, "precursor", on="layers", column="q_value", keep="lt", value=0.01)
     precursor = filtered["precursor"]
 
     # AAK3 and decoy YYR2 pass in no run and are removed; DDK2 passes in run2 only and is kept with
@@ -610,7 +610,7 @@ def test_filter_on_layers_empties_failing_cells_and_drops_emptied_variables(wide
 
 def test_filter_on_layers_without_decoys_leaves_the_decoy_cells_as_they_are(wide_precursor_mdata):
     filtered = mm.pp.filter(
-        wide_precursor_mdata, "precursor", "layers", "q_value", "lt", 0.01, include_decoy=False
+        wide_precursor_mdata, "precursor", on="layers", column="q_value", keep="lt", value=0.01, include_decoy=False
     )
     precursor = filtered["precursor"]
 
@@ -625,7 +625,7 @@ def test_filter_on_layers_without_decoys_leaves_the_decoy_cells_as_they_are(wide
 def test_filter_on_layers_never_passes_a_missing_score(wide_precursor_mdata):
     # A negated condition is true of NaN in plain numpy; a cell without a score is still not kept.
     wide_precursor_mdata["precursor"].layers["q_value"][0, 0] = np.nan
-    filtered = mm.pp.filter(wide_precursor_mdata, "precursor", "layers", "q_value", "ne", 0.5)
+    filtered = mm.pp.filter(wide_precursor_mdata, "precursor", on="layers", column="q_value", keep="ne", value=0.5)
     precursor = filtered["precursor"]
 
     assert precursor.var_names.tolist() == ["AAK2", "AAK3", "CCR2", "DDK2", "XXK2", "YYR2"]
@@ -638,12 +638,12 @@ def test_filter_on_layers_never_passes_a_missing_score(wide_precursor_mdata):
 @pytest.mark.parametrize("keep", ["contains", "not_contains"])
 def test_filter_on_layers_rejects_string_conditions(wide_precursor_mdata, keep):
     with pytest.raises(ValueError, match="Layer filters compare numbers"):
-        mm.pp.filter(wide_precursor_mdata, "precursor", "layers", "q_value", keep, "0.0")
+        mm.pp.filter(wide_precursor_mdata, "precursor", on="layers", column="q_value", keep=keep, value="0.0")
 
 
 def test_filter_on_layers_rejects_an_unknown_layer(wide_precursor_mdata):
     with pytest.raises(ValueError, match=r"Layer 'missing' not found in precursor.layers"):
-        mm.pp.filter(wide_precursor_mdata, "precursor", "layers", "missing", "lt", 0.01)
+        mm.pp.filter(wide_precursor_mdata, "precursor", on="layers", column="missing", keep="lt", value=0.01)
 
 
 def test_filter_on_layers_empties_integer_and_boolean_layers_as_float(wide_precursor_mdata, tmp_path):
@@ -654,7 +654,7 @@ def test_filter_on_layers_empties_integer_and_boolean_layers_as_float(wide_precu
         [[True, True, False, False, True, False], [True, False, False, True, False, True]]
     )
 
-    filtered = mm.pp.filter(wide_precursor_mdata, "precursor", "layers", "q_value", "lt", 0.01)
+    filtered = mm.pp.filter(wide_precursor_mdata, "precursor", on="layers", column="q_value", keep="lt", value=0.01)
 
     # AAK3 and YYR2 are removed; CCR2 fails in run2, DDK2 and XXK2 have no identification in one run.
     expected_fragment_count = np.array([[6.0, 4.0, np.nan, 3.0], [7.0, np.nan, 8.0, np.nan]])
@@ -680,8 +680,8 @@ def test_filter_on_layers_never_passes_a_cell_an_earlier_layer_filter_emptied(wi
     precursor = wide_precursor_mdata["precursor"]
     precursor.layers["fragment_count"] = np.array([[2, 5, 4, 0, 5, 0], [7, 0, 3, 8, 0, 5]], dtype="int64")
 
-    score_filtered = mm.pp.filter(wide_precursor_mdata, "precursor", "layers", "q_value", "lt", 0.01)
-    filtered = mm.pp.filter(score_filtered, "precursor", "layers", "fragment_count", "le", 3)
+    score_filtered = mm.pp.filter(wide_precursor_mdata, "precursor", on="layers", column="q_value", keep="lt", value=0.01)
+    filtered = mm.pp.filter(score_filtered, "precursor", on="layers", column="fragment_count", keep="le", value=3)
 
     # CCR2 holds 3 fragments in run2, but that identification failed the score filter: its cell was
     # emptied in every layer, so it cannot pass a later condition and keep CCR2.
@@ -695,7 +695,7 @@ def test_filter_on_layers_refuses_a_layer_of_strings(wide_precursor_mdata):
         [["a", "b", "c", "", "g", ""], ["d", "", "e", "f", "", "h"]], dtype=object
     )
     with pytest.raises(ValueError, match=r"precursor\.layers\['note'\] \(dtype object\) cannot hold an emptied cell"):
-        mm.pp.filter(wide_precursor_mdata, "precursor", "layers", "q_value", "lt", 0.01)
+        mm.pp.filter(wide_precursor_mdata, "precursor", on="layers", column="q_value", keep="lt", value=0.01)
 
 
 def test_filter_workflow_replays_and_generates_script(wide_precursor_mdata, tmp_path):
@@ -704,8 +704,8 @@ def test_filter_workflow_replays_and_generates_script(wide_precursor_mdata, tmp_
     wide_precursor_mdata.write_h5mu(source)
     with mm.pv.options(hashing=True):
         original = mm.pv.log(mm.read_h5mu)(source)
-        out = mm.pp.filter(original, "precursor", "layers", "q_value", "lt", 0.01)
-        out = mm.pp.filter(out, "precursor", "var", "charge", "eq", 2)
+        out = mm.pp.filter(original, "precursor", on="layers", column="q_value", keep="lt", value=0.01)
+        out = mm.pp.filter(out, "precursor", on="var", column="charge", keep="eq", value=2)
     assert out["precursor"].var_names.tolist() == ["AAK2", "CCR2", "DDK2", "XXK2"]
     assert [event["function"] for event in get_log(out)["events"][-2:]] == ["filter", "filter"]
     assert mm.pv.compute_hash(mm.pv.replay(out, verify=True)) == mm.pv.compute_hash(out)
@@ -740,6 +740,6 @@ def test_apply_filter_warns_that_it_is_deprecated_at_the_callers_line(filter_mda
 def test_filter_does_not_warn_about_deprecation(filter_mdata):
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter("always")
-        mm.pp.filter(filter_mdata, "psm", "var", "score", "gt", 15.0)
+        mm.pp.filter(filter_mdata, "psm", on="var", column="score", keep="gt", value=15.0)
 
     assert _files_blamed_for_the_filter_deprecation(recorded) == []

@@ -43,6 +43,7 @@ def write_csv(
     mdata: md.MuData,
     modality: str,
     filename: str | Path,
+    *,
     sep: str,
     include: str | list[str] | None = None,
     exclude: str | list[str] | None = None,
@@ -157,6 +158,7 @@ def write_pin(
 def to_readable(
     mdata: md.MuData,
     modality: str,
+    *,
     include: str | list[str] | None = None,
     exclude: str | list[str] | None = None,
     quantification: bool = True,

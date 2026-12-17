@@ -73,6 +73,15 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **Arguments after the data are keyword-only.** Every public `pp`, `tl`, `io`, `pl` and `utils`
+  function takes its data positionally (`mdata`, the `modality`, a second object or file such as
+  `global_mdata`, `quant_data`, `mzml_paths` or `filename`) and everything else by name:
+  `mm.pp.normalise(mdata, "protein", method="median")`,
+  `mm.tl.run_de(mdata, "protein", category="condition", ctrl="A", expr="B")`. **Breaking** for
+  calls that passed the others by position, which raise `TypeError`; the order differed between
+  functions (`normalise(mdata, method, modality)` against `correct_batch_effect(mdata, modality,
+  method, ...)`), so a positional call was easy to get wrong. `normalise` now takes `modality`
+  second. `plot_var` requires `var_column`. Recorded histories replay unchanged.
 - **msmu needs Python 3.13.** apb-catalog, now a required dependency, supports Python 3.13 and
   later only, so on Python 3.12 an installer fell back to msmu 0.4.5 without saying why.
 - **Peptides, protein groups and PTM sites carry the `contaminant` flag.** A peptide is a

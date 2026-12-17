@@ -245,6 +245,7 @@ def _map_fasta(protein_group: str, fasta_meta: pd.DataFrame, category: str) -> s
 def map_fasta(
     mdata: md.MuData,
     modality: str,
+    *,
     categories: list[str] = ["Protein ID", "Gene", "Description", "Organism"],
 ) -> md.MuData:
     """

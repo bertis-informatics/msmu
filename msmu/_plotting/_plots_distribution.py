@@ -43,6 +43,7 @@ VIOLIN_TRACE_OPTIONS = dict(
 def plot_intensity(
     mdata: md.MuData,
     modality: str,
+    *,
     layer: str | None = None,
     groupby: str | None = None,
     colorby: str | None = None,
@@ -172,6 +173,7 @@ def plot_intensity(
 def plot_missingness(
     mdata: md.MuData,
     modality: str,
+    *,
     layer: str | None = None,
     obs_column: str | None = None,
     include_decoy: bool = False,
@@ -244,6 +246,7 @@ def plot_missingness(
 def plot_correlation(
     mdata: md.MuData,
     modality: str = "protein",
+    *,
     groupby: str | None = None,
     obs_column: str | None = None,
     **kwargs: str,
@@ -294,8 +297,9 @@ def plot_correlation(
 def plot_var(
     mdata: md.MuData,
     modality: str = "psm",
+    *,
+    var_column: str,
     groupby: str | None = None,
-    var_column: str | None = None,
     obs_column: str | None = None,
     ptype: str | None = None,
     bins: int = 30,
@@ -308,7 +312,7 @@ def plot_var(
         mdata: `MuData` containing the selected modality and observation metadata.
         modality: Name of the modality to plot, such as `"protein"` or `"psm"`.
         groupby: Grouping column in observation metadata (or feature metadata where supported). `None` uses the resolved `obs_column`.
-        var_column: Required column in the selected modality `.var`, such as `"charge"` or `"purity"`.
+        var_column: Column of the selected modality's `.var` to plot, such as `"charge"` or `"purity"`.
         obs_column: Sample identifier in `mdata.obs`. If omitted, uses `.uns["plotting"]["default_obs_column"]`, then `source name`/`source_name`/`sample`/`filename`, then the observation index.
         ptype: `"stack"` (aliases `"stackd"`, `"stacked_bar"`), `"box"`, `"simple_box"`/`"simplebox"`, `"vln"`/`"violin"`, or `"hist"`/`"histogram"`. `None` selects box for numeric columns with more than 20 distinct values, otherwise stacked bars.
         bins: Histogram bin count; ignored for other plot types.
@@ -328,9 +332,6 @@ def plot_var(
         fig.show()
         ```
     """
-    if var_column is None:
-        raise ValueError("var_column must be specified.")
-
     context = PlotContext.grouped(mdata, modality, groupby=groupby, obs_column=obs_column)
     if context.groupby is None:
         raise ValueError("plot_var requires a grouping column.")

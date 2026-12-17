@@ -322,6 +322,7 @@ class LimmaEngine(DeEngine):
 def run_de(
     mdata: md.MuData,
     modality: str,
+    *,
     category: str,
     ctrl: str,
     expr: str | None = None,

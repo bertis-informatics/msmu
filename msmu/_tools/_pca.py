@@ -17,6 +17,7 @@ from .._core._provenance import log_provenance
 def pca(
     mdata: MuData,
     modality: str,
+    *,
     layer: str | None = None,
     n_components: int | None = None,
     svd_solver: Literal["auto", "full", "arpack", "randomized"] = "auto",

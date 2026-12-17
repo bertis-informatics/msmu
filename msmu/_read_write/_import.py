@@ -39,6 +39,7 @@ def _sample_names_from_obs(mdata: md.MuData, index_name: str | None) -> dict[str
 def add_quant(
     mdata: md.MuData,
     quant_data: str | PathLike[str] | pd.DataFrame,
+    *,
     quant_tool: str,
     index_name: str | None = None,
 ) -> md.MuData:

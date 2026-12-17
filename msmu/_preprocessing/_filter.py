@@ -317,6 +317,7 @@ def apply_filter(
 def filter(
     mdata: MuData,
     modality: str,
+    *,
     on: Literal["var", "obs", "varm", "obsm", "layers"],
     column: str,
     keep: Literal["eq", "ne", "lt", "le", "gt", "ge", "contains", "not_contains"],
