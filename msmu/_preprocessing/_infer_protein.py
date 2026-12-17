@@ -34,6 +34,8 @@ InferenceMethod = Literal["parsimony", "engine"]
 # groups of a shared peptide with ";"; an engine's own string is split the same way, whatever its
 # separator means there.
 _GROUP_MEMBER_SEPARATORS = re.compile(r"[;,]")
+# Joins the members of one protein group.
+PROTEIN_GROUP_MEMBER_SEPARATOR = ","
 
 
 class Mapping(TypedDict):
@@ -44,6 +46,7 @@ class Mapping(TypedDict):
 @log_provenance
 def infer_protein(
     mdata: md.MuData,
+    *,
     method: InferenceMethod = "parsimony",
     modality: str | None = None,
     protein_colname: str | None = None,
@@ -56,7 +59,8 @@ def infer_protein(
         mdata: `MuData` object to update
         method: `"parsimony"` infers the groups from `.var["proteins"]` by parsimony (indistinguishable
             proteins merged, subset and subsumable proteins collapsed). `"engine"` takes the groups the
-            search engine itself reported, `.var["engine_protein_group"]`, as they are.
+            search engine itself reported, `.var["engine_protein_group"]`, without removing an accession or
+            merging groups.
         modality: deprecated, the modality is `peptide`
         protein_colname: deprecated, the accessions are `.var["proteins"]`
         peptide_colname: deprecated, the sequences are `.var["stripped_peptide"]`
@@ -68,7 +72,9 @@ def infer_protein(
         A peptide is `unique` when no other protein group's members are a strict subset of its
         group's members, `shared` otherwise: its peptides are then explained by a smaller group as
         well. Both methods use this rule. Under parsimony a shared peptide's group lists the groups
-        it belongs to (`A,B;C`); an engine's group string is kept as the engine wrote it.
+        it belongs to (`A,B;C`). An engine's protein group is written the same way, its members joined
+        by `,` (DIA-NN's `P1;P2` becomes `P1,P2`); a group the engine wrote for shared peptides (`P1;P2`
+        beside `P1`) keeps its `;`.
 
         Targets and decoys (`.var["decoy"] == 1`) are inferred apart, so a decoy peptide never joins
         a target group. `.uns["peptide_map"]` and `.uns["protein_map"]` describe the targets. A decoy
@@ -169,7 +175,7 @@ def _group_mapping(
 
 def get_engine_protein_mapping(peptides: pd.Series, engine_protein_groups: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Take the protein groups the search engine reported as they are.
+    Take the protein groups the search engine reported, with their members joined by ",".
 
     Parameters:
         peptides: peptide identifiers aligned to the groups
@@ -189,6 +195,11 @@ def get_engine_protein_mapping(peptides: pd.Series, engine_protein_groups: pd.Se
     groups = pd.Series(peptide_map["protein_group"].unique())
     shared_peptide_groups = _find_groups_containing_another_group(groups.astype(str))
     protein_groups = groups[~groups.astype(str).isin(shared_peptide_groups)]
+    # Written as parsimony writes them: the members of a protein group joined by ",". A shared
+    # peptides' group keeps ";" between its accessions, as parsimony separates the groups of a shared peptide.
+    protein_group_names = {group: PROTEIN_GROUP_MEMBER_SEPARATOR.join(_GROUP_MEMBER_SEPARATORS.split(str(group))) for group in protein_groups}
+    peptide_map["protein_group"] = peptide_map["protein_group"].map(lambda group: protein_group_names.get(group, group))
+    protein_groups = protein_groups.map(protein_group_names)
     protein_map = (
         pd.DataFrame(
             {
@@ -464,7 +475,7 @@ def _find_indistinguishable(
     indist_map = _get_indist_map(indist_mat, protein_df)
 
     # Update protein IDs to their indistinguishable representative names
-    map_df["protein"] = map_df["protein"].map(indist_map["repr"]).fillna(map_df["protein"])
+    map_df["protein"] = map_df["protein"].map(lambda protein: indist_map["repr"].get(protein, protein))
     map_df = map_df.drop_duplicates().reset_index(drop=True)
     peptide_df, protein_df = _get_df(map_df)
 
@@ -583,7 +594,7 @@ def _find_subsettable(map_df: pd.DataFrame) -> tuple[pd.DataFrame, Mapping]:
     subset_map = _get_subset_map(subset_mat, protein_df)
 
     # Redirect subsetted proteins to their parent representatives
-    map_df["protein"] = map_df["protein"].map(subset_map["repr"]).fillna(map_df["protein"])
+    map_df["protein"] = map_df["protein"].map(lambda protein: subset_map["repr"].get(protein, protein))
     map_df = map_df.drop_duplicates().reset_index(drop=True)
     peptide_df, protein_df = _get_df(map_df)
 
@@ -678,7 +689,7 @@ def _find_subsumable(map_df: pd.DataFrame) -> tuple[pd.DataFrame, Mapping, list[
     map_df = map_df[~map_df["protein"].isin(removed_proteins)].reset_index(drop=True)
 
     # Redirect subsumable proteins to their merged representatives
-    map_df["protein"] = map_df["protein"].map(subsum_map["repr"]).fillna(map_df["protein"])
+    map_df["protein"] = map_df["protein"].map(lambda protein: subsum_map["repr"].get(protein, protein))
     map_df = map_df.drop_duplicates().reset_index(drop=True)
 
     removed_subsumables = len(subsum_map["repr"]) - len(subsum_map["memb"]) + len(removed_proteins)
@@ -808,9 +819,10 @@ def _make_protein_map(
         protein mapping information
     """
     # Map protein groups
-    protein_indist = initial_protein_df["protein"].map(indist_repr_map).fillna(initial_protein_df["protein"])
-    protein_subset = protein_indist.map(subset_repr_map).fillna(protein_indist)
-    protein_subsum = protein_subset.map(subsum_repr_map).fillna(protein_subset)
+    # A protein without a representative keeps its own name.
+    protein_indist = initial_protein_df["protein"].map(lambda protein: indist_repr_map.get(protein, protein))
+    protein_subset = protein_indist.map(lambda protein: subset_repr_map.get(protein, protein))
+    protein_subsum = protein_subset.map(lambda protein: subsum_repr_map.get(protein, protein))
 
     # Make protein mapping
     protein_map = pd.DataFrame(

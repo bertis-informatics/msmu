@@ -2,6 +2,8 @@
 Module for performing UMAP dimensionality reduction on MuData objects, based on umap-learn library.
 """
 
+import inspect
+
 import numpy as np
 import pandas as pd
 from mudata import MuData
@@ -17,13 +19,14 @@ from .._core._provenance import log_provenance
 def umap(
     mdata: MuData,
     modality: str,
+    *,
     layer: str | None = None,
     n_components: int = 2,
     n_neighbors: int | None = 15,
     metric: str = "euclidean",
     init: str = "random",
     min_dist: float = 0.1,
-    random_state: int | None = None,
+    random_state: int | None = 0,
     key_added: str = "X_umap",
     **kwargs: Any,
 ) -> MuData:
@@ -106,18 +109,17 @@ def umap(
             relative to the ``spread`` value, which determines the scale at which
             embedded points will be spread out.
         random_state:
-            `RandomState` instance or `None`, optional (default: `None`)
-            If `int`, `random_state` is the seed used by the random number generator;
-            If `RandomState` instance, `random_state` is the random number generator;
-            If `None`, the random number generator is the `RandomState` instance used
-            by `np.random`.
+            Seed of the random number generator, so a call gives the same embedding each time
+            (default: `0`, as `pca`). `None` draws a different embedding on every call, which a
+            replayed history cannot verify.
         key_added:
             Base key used for UMAP outputs. Results are stored in:
             - `.obsm[key_added]` for embedding coordinates
             - `.uns[key_added]` for embedding metadata
             Defaults to `"X_umap"`.
         **kwargs:
-            Additional keyword arguments passed to the `UMAP` constructor.
+            Additional keyword arguments passed to the `UMAP` constructor. With umap-learn 0.6 and
+            later, `compatibility_layout` defaults to `True`, the layout of umap-learn 0.5.
 
     Returns:
         Updated `MuData` object with UMAP results.
@@ -147,6 +149,14 @@ def umap(
 
     # Imported on use: umap-learn takes ~3 s to import (numba compilation) and nothing else needs it.
     from umap import UMAP
+
+    # umap-learn 0.6 warns that a later release changes its default layout; keep the layout msmu has
+    # always used, so the same call gives the same embedding whatever umap-learn is installed.
+    if "compatibility_layout" in inspect.signature(UMAP).parameters:
+        kwargs.setdefault("compatibility_layout", True)
+    # A seed makes umap-learn run single-threaded; say so instead of letting it warn.
+    if random_state is not None:
+        kwargs.setdefault("n_jobs", 1)
 
     umap = UMAP(
         n_neighbors=n_neighbors,

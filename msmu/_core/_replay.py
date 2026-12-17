@@ -255,6 +255,8 @@ def _plan(history, sources, verify, *, check_files=True):
             parameters["shared_peptide"] = parameters.pop("_shared_peptide")
         if func.__name__ == "infer_protein":
             parameters.setdefault("method", "parsimony")  # Histories recorded before method.
+        if func.__name__ in ("normalise", "normalize"):
+            _upgrade_removed_normalise_arguments(parameters)
         signature = inspect.signature(func)
         unknown = parameters.keys() - signature.parameters.keys()
         missing = signature.parameters.keys() - parameters.keys()
@@ -270,6 +272,20 @@ def _plan(history, sources, verify, *, check_files=True):
     if unused:
         raise ValueError(f"Source replacements do not match recorded inputs: {sorted(unused)}")
     return plan
+
+
+def _upgrade_removed_normalise_arguments(parameters: dict) -> None:
+    """Read the grouping of a normalise history recorded before 0.5 removed its old argument names."""
+    batch_key = parameters.pop("batch_key", None)
+    fraction_key = parameters.pop("fraction_key", None)
+    fraction = parameters.pop("fraction", False)
+    if parameters.get("group_obs") is None and batch_key is not None:
+        parameters["group_obs"] = batch_key
+    if parameters.get("group_var") is None:
+        if fraction_key is not None:
+            parameters["group_var"] = fraction_key
+        elif fraction:
+            parameters["group_var"] = "filename"
 
 
 def replay(history: md.MuData | dict, *, sources: dict | None = None, verify: bool = True) -> md.MuData:

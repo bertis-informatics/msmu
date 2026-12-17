@@ -43,6 +43,7 @@ def write_csv(
     mdata: md.MuData,
     modality: str,
     filename: str | Path,
+    *,
     sep: str,
     include: str | list[str] | None = None,
     exclude: str | list[str] | None = None,
@@ -59,6 +60,11 @@ def write_csv(
         include: List of columns to include.
         exclude: List of columns to exclude.
         quantification: Whether to include quantification data.
+
+    Notes:
+        The first column holds the feature names (`.var_names`), such as the protein group of a
+        `protein` modality. It is named after the index (`.var.index.name`) when it has a name,
+        `protein_group` for `protein` and `<modality>_id` otherwise.
     """
     df = to_readable(
         mdata,
@@ -67,7 +73,19 @@ def write_csv(
         exclude=exclude,
         quantification=quantification,
     )
-    df.to_csv(filename, sep=sep, index=False)
+    df.to_csv(filename, sep=sep, index=True, index_label=_feature_column_name(df, modality))
+
+
+# Name of the feature-name column a modality's CSV starts with, where `.var.index` has no name.
+_FEATURE_COLUMN_NAMES: dict[str, str] = {"protein": "protein_group"}
+
+
+def _feature_column_name(df: pd.DataFrame, modality: str) -> str:
+    """Name the column that carries the feature names, unique among the exported columns."""
+    name = str(df.index.name) if df.index.name is not None else _FEATURE_COLUMN_NAMES.get(modality, f"{modality}_id")
+    while name in df.columns:
+        name = f"{name}_id"
+    return name
 
 
 def write_pin(
@@ -140,6 +158,7 @@ def write_pin(
 def to_readable(
     mdata: md.MuData,
     modality: str,
+    *,
     include: str | list[str] | None = None,
     exclude: str | list[str] | None = None,
     quantification: bool = True,

@@ -265,7 +265,7 @@ class PrecursorPurityCalculator:
 
 
 def compute_precursor_isolation_purity_from_mzml(
-    mzml_paths: str | Path | list, tolerance: float = 20.0, unit_ppm: bool = True
+    mzml_paths: str | Path | list, *, tolerance: float = 20.0, unit_ppm: bool = True
 ) -> PurityResult:
     """Calculate precursor isolation purity for MS2 scans in local mzML files.
 
@@ -330,6 +330,7 @@ def compute_precursor_isolation_purity_from_mzml(
 def compute_precursor_isolation_purity(
     mdata: md.MuData,
     mzml_paths: str | Path | list,
+    *,
     tolerance: float = 20.0,
     unit_ppm: bool = True,
 ) -> md.MuData:

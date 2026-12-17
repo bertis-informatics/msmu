@@ -12,7 +12,6 @@ import pytest
 from anndata import AnnData
 from mudata import MuData
 
-import msmu._tools._dea as dea
 from msmu._statistics._statistics import _measure_central_tendency
 from msmu._tools._dea import run_de
 
@@ -48,17 +47,6 @@ def test_default_limma_requires_expr(mdata_3v3):
     """The default engine is limma, which needs an explicit expr — omitting it errors clearly."""
     with pytest.raises(ValueError, match="requires an explicit 'expr'"):
         run_de(mdata_3v3, "protein", category="cond", ctrl="A")  # expr omitted
-
-
-def test_transition_notice_fires_once_per_session(mdata_3v3, monkeypatch, caplog):
-    """The welch->limma default change is announced once per process, not on every call."""
-    monkeypatch.setattr(dea, "_default_engine_notice_shown", False)
-    with caplog.at_level("WARNING", logger="msmu._tools._dea"):
-        run_de(mdata_3v3, "protein", category="cond", ctrl="A", expr="B", stat_method="limma")
-        run_de(mdata_3v3, "protein", category="cond", ctrl="A", expr="B", stat_method="limma")
-
-    notices = [r for r in caplog.records if "default DE engine is now 'limma'" in r.getMessage()]
-    assert len(notices) == 1
 
 
 def test_permutation_off_mistake_redirects_to_limma(mdata_3v3):

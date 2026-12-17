@@ -8,7 +8,6 @@ from . import _plotting as pl
 from . import _preprocessing as pp
 from . import _tools as tl
 from . import _read_write as io
-from ._deprecated import merge_mudata
 from ._read_write._reader_registry import (
     read_h5mu,
     read_sage,
@@ -57,7 +56,6 @@ __all__ = [
     "read_delpi",
     "read",
     # "read_cptac",
-    "merge_mudata",
     "pp",
     "dt",
     "pl",

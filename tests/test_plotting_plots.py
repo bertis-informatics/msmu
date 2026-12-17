@@ -295,13 +295,9 @@ def test_plot_intensity_unknown_type_raises(mdata):
         raise AssertionError("Expected ValueError for unknown plot type")
 
 
-def test_plot_var_missing_column_raises(mdata):
-    try:
+def test_plot_var_requires_var_column(mdata):
+    with pytest.raises(TypeError, match="var_column"):
         plot_var(mdata, modality="psm", groupby="group", obs_column="sample")
-    except ValueError as exc:
-        assert "var_column must be specified" in str(exc)
-    else:
-        raise AssertionError("Expected ValueError for missing var_column")
 
 
 def test_plot_var_auto_ptype_numeric(mdata):

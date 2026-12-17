@@ -65,6 +65,7 @@ REPORTED_Q_VALUE_THRESHOLD: float = 0.01
 @log_provenance
 def to_peptide(
     mdata: md.MuData,
+    *,
     layer: str | None = None,
     agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "robust"] = "median",
     purity_threshold: float | None = 0.7,  # for tmt data
@@ -413,6 +414,7 @@ def _resolve_peptide_source_modality(mdata: md.MuData) -> str:
 @log_provenance
 def to_protein(
     mdata: md.MuData,
+    *,
     layer: str | None = None,
     agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq", "robust"] = "median",
     top_n: int | None = None,
@@ -523,6 +525,7 @@ def to_protein(
 @log_provenance
 def to_ptm(
     mdata: md.MuData,
+    *,
     modi_name: str,
     modification: str | Sequence[str],
     layer: str | None = None,
