@@ -11,7 +11,7 @@ The summarization process generally involves:
 1. **Feature selection**  
    Selecting features to include in the aggregation based on criteria such as peptide type (unique/shared), precursor isolation purity, or abundance.
 2. **Intensity aggregation**  
-   Aggregation of quantification values with either a column-wise reduction (`median`, `mean`, `sum`) or, at the protein level, a matrix rollup that models per-peptide response factors (`median_polish`, `directlfq`). See [Aggregation methods](#aggregation_methods) below.
+   Aggregation of quantification values with either a column-wise reduction (`median`, `mean`, `sum`) a matrix rollup that models per-feature response factors (`median_polish`, `directlfq`). See [Aggregation methods](#aggregation_methods) below.
 3. **Computing identification confidence scores (PEP, q-value) at the new level when possible.**  
    Calculating PEP and q-values for the aggregated features using appropriate methods.
 
@@ -30,7 +30,7 @@ A group with no observed value in a sample is `NaN` under every method, `sum` in
 - `directlfq` applies the DirectLFQ rollup ([Ammar et al. (2023)](#ref-ammar-2023)): it aligns each peptide's intensity trace onto a common within-group scale and takes the per-sample median of the aligned traces. DirectLFQ is MaxLFQ-inspired but a *distinct* algorithm from the classical MaxLFQ pairwise-ratio least-squares, so the two are correlated, not identical.
 - `robust` fits the same additive model by Huber M-estimation (iteratively reweighted least squares, tuning constant 1.345, MAD scale, as R's `MASS::rlm`), the robust summarization of [Sticker et al. (2020)](#ref-sticker-2020) and `MsCoreUtils::robustSummary`. Every peptide carries its own effect in one joint fit, so peptides seen in one condition only (a bait, a protein switched on in one group) inform the differences among the samples they are seen in and cannot outvote the peptides that link the conditions; see [Peptides seen in one condition](#peptides_seen_in_one_condition). It follows `robustSummary` (the level is the mean peptide effect, not the median one of `median_polish`, so the two differ by a constant per protein) with two exceptions. The scale leaves out the values the model fits exactly whatever they are (the only value of a peptide or of a sample, or the one value joining two blocks of samples): their residuals are zero by construction, and counted in they shrink the scale until the weights rest on rounding error. And samples are kept or set to `NaN` by the same comparability rules as `median_polish`, where `robustSummary` reports inestimable samples without a check.
 
-Because they model per-peptide response factors — meaningful when combining *distinct* peptides into a protein, but not when combining replicate PSMs of the *same* peptide — the matrix rollups are offered only at the peptide-to-protein step ([`to_protein`](../reference/pp/to_protein.md) and [`to_ptm`](../reference/pp/to_ptm.md)). [`to_peptide`](../reference/pp/to_peptide.md) accepts only the column-wise reductions.
+At the peptide-to-protein step ([`to_protein`](../reference/pp/to_protein.md) and [`to_ptm`](../reference/pp/to_ptm.md)) the features are the peptides. [`to_peptide`](../reference/pp/to_peptide.md) accepts the matrix rollups too; see [Matrix rollups at the peptide level](#matrix_rollups_at_the_peptide_level).
 
 **Important:** `median_polish`, `directlfq` and `robust` are additive / log-space methods and must be applied to log2-transformed data. Call [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) before summarizing with them.
 
@@ -107,7 +107,17 @@ This step aggregates PSMs and their quantification values by `peptide` (non-redu
 Peptide-level PEP is calculated with `best_pep` method by default and peptide-level q-values are computed using a conservative approach when decoy features are present.
 For a `precursor` modality the scores are read from its `PEP` layer: the best value over the peptide's precursors and runs.
 
-For quantification aggregation, the default method is `median`, and an optional `top_n` argument can be used to restrict aggregation using top N (e.g., top 3) features within each peptide. Feature ranking is based on `median_intensity` unless specified otherwise. Only the column-wise reductions (`median`, `mean`, `sum`) are available at the peptide level; the matrix rollups belong to the protein step (see [Aggregation methods](#aggregation_methods)).
+For quantification aggregation, the default method is `median`, and an optional `top_n` argument can be used to restrict aggregation using top N (e.g., top 3) features within each peptide. Feature ranking is based on `median_intensity` unless specified otherwise. `median_polish` and `directlfq` can be used here as well; see below.
+
+### Matrix rollups at the peptide level
+
+A peptide is often measured as several features that respond differently: charge states 2+ and 3+ of one peptide, or several PSMs of one TMT peptide. With a column-wise reduction the peptide's value jumps between samples where a different set of those features is observed. `median_polish`, `directlfq` and `robust` fit a response factor per feature instead. The features are built inside the call and are not stored:
+
+- **Label-free PSMs** (one run each, as `mm.read` gives DIA-NN or DDA identifications): the PSMs of one peptide and charge state are combined into one precursor feature, the median of its PSMs in each run, and the precursors of the peptide are rolled up across the runs.
+- **TMT PSMs**: each PSM spans the channels of its plex, so each PSM is a feature. Samples that share no PSM (the plexes) cannot be put on one scale by the model, so the rollup runs within each plex and its values in different plexes stay on different scales. Align them afterwards, e.g. with [`mm.pp.correct_batch_effect()`](../reference/pp/correct_batch_effect.md).
+- **A wide `precursor` modality**: each precursor is a feature.
+
+For DDA label-free data, the quantity usually comes per peptide from a separate quantifier (Sage `lfq.tsv`, FlashLFQ, IonQuant) and PSMs carry no intensities, so there is nothing to roll up at this step. Both rollups keep their own behaviour here; for example, `directlfq` returns `NaN` for a single precursor observed in one sample only, as DirectLFQ does. The matrix rollups need log2 values, and `n_jobs` spreads them over worker processes without changing the result.
 
 In TMT studies, PSMs with low precursor isolation purity may be excluded prior to quantification aggregation to remove spectra with low quantitative accuracy. Precursor isolation purity should be computed with [`mm.tl.compute_precursor_isolation_purity()`](../reference/tl/compute_precursor_isolation_purity.md) before calling [`to_peptide()`](../reference/pp/to_peptide.md). A `purity_threshold` (commonly `0.7`) can be applied during aggregation.
 
@@ -156,7 +166,7 @@ As in peptide-level aggregation, protein group level `PEP` and `q-value` are com
 
 By default every unique peptide of a protein group contributes to quantification. Set `top_n` (e.g., `top_n=3`, ranked by `median_intensity`) to restrict the rollup to the top-ranked peptides; note that the ranking skips missing values, so it favors peptides observed in few samples.
 
-Beyond the column-wise reductions, [`to_protein`](../reference/pp/to_protein.md) also accepts the matrix rollups `median_polish` and `directlfq`, which estimate a per-sample protein profile from the whole peptide-by-sample block while accounting for per-peptide response factors (see [Aggregation methods](#aggregation_methods)). Both require log2-transformed input, so run [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) first. Leave `top_n=None` with them so that all peptides inform the estimate.
+Beyond the column-wise reductions, [`to_protein`](../reference/pp/to_protein.md) also accepts the matrix rollups `median_polish`, `directlfq` and `robust`, which estimate a per-sample protein profile from the whole peptide-by-sample block while accounting for per-peptide response factors (see [Aggregation methods](#aggregation_methods)). They require log2-transformed input, so run [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) first. Leave `top_n=None` with them so that all peptides inform the estimate.
 Each protein group is rolled up on its own, so `n_jobs` (e.g., `n_jobs=4`) spreads the groups over worker processes; the result does not depend on it. Worker processes are started by re-importing the calling script on macOS and Windows, so a `.py` script that sets `n_jobs` needs its code under `if __name__ == "__main__":` (a notebook does not).
 
 ```python
@@ -171,7 +181,7 @@ mdata = mm.pp.to_protein(
     rank_method="median_intensity",  # default
     layer=None,                     # default; read from .X, or name a layer to summarize instead
     calculate_q=True,               # default; set False to skip protein-level PEP/q-value
-    n_jobs=1,                       # default; worker processes for median_polish / directlfq
+    n_jobs=1,                       # default; worker processes for median_polish / directlfq / robust
     )
 ```
 
@@ -263,7 +273,7 @@ its sites, so a site pools singly and multiply modified forms — the interpreta
 Spectronaut's site tables make, and the previous default. The combination convention is that of
 Spectrum Mill's phosphosite tables, TMT-Integrator's multi-site report, and MSstatsPTM.
 
-`agg_method` can be selected among the methods described in [Aggregation methods](#aggregation_methods); the matrix rollups `median_polish` and `directlfq` are available here as well (on log2-transformed data). With the default `median_polish`, a site's change between two samples comes from the peptidoforms quantified in both; a sample whose peptidoforms for that site were all quantified in that sample alone is left `NaN` rather than reported as unchanged.
+`agg_method` can be selected among the methods described in [Aggregation methods](#aggregation_methods); the matrix rollups `median_polish`, `directlfq` and `robust` are available here as well (on log2-transformed data). With the default `median_polish`, a site's change between two samples comes from the peptidoforms quantified in both; a sample whose peptidoforms for that site were all quantified in that sample alone is left `NaN` rather than reported as unchanged.
 
 ```python
 mdata = mm.utils.attach_fasta(mdata, fasta_file="fasta/file/path.fasta")

@@ -192,7 +192,10 @@ def warn_if_not_log_scale(matrix, context: str) -> None:
     """
     if matrix is None:
         return
-    values = dense_block(matrix) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
+    if isinstance(matrix, SparseQuant):
+        matrix = matrix.matrix
+    # Only the stored values matter here, so a sparse matrix is never densified.
+    values = np.asarray(matrix.data, dtype=float) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
     if values.size == 0:
         return
 
@@ -624,24 +627,116 @@ def apply_matrix_rollup(
     boundaries = np.cumsum(np.bincount(codes, minlength=len(groups)))[:-1]
     blocks = np.split(values[order], boundaries)
 
-    if n_jobs == 1 or len(blocks) < 2:
-        estimates = _roll_up_blocks(method, blocks)
-    else:
-        from concurrent.futures import ProcessPoolExecutor
-
-        number_of_chunks = min(len(blocks), n_jobs * 4)
-        chunk_bounds = np.linspace(0, len(blocks), number_of_chunks + 1).astype(int)
-        chunks = [blocks[start:stop] for start, stop in zip(chunk_bounds[:-1], chunk_bounds[1:])]
-        with ProcessPoolExecutor(max_workers=n_jobs) as executor:
-            estimates = [
-                estimate
-                for chunk_estimates in executor.map(_roll_up_blocks, [method] * len(chunks), chunks)
-                for estimate in chunk_estimates
-            ]
+    estimates = _roll_up_all_blocks(method, blocks, n_jobs)
 
     number_of_samples = values.shape[1]
     stacked = np.vstack(estimates) if estimates else np.empty((0, number_of_samples))
     return pd.Index(groups), stacked
+
+
+def _roll_up_all_blocks(method: str, blocks: list[np.ndarray], n_jobs: int) -> list[np.ndarray]:
+    """Roll up every block, in order, in this process or spread over ``n_jobs`` worker processes."""
+    if n_jobs < 1:
+        raise ValueError(f"n_jobs should be 1 or more, got {n_jobs}.")
+    if n_jobs == 1 or len(blocks) < 2:
+        return _roll_up_blocks(method, blocks)
+
+    from concurrent.futures import ProcessPoolExecutor
+
+    number_of_chunks = min(len(blocks), n_jobs * 4)
+    chunk_bounds = np.linspace(0, len(blocks), number_of_chunks + 1).astype(int)
+    chunks = [blocks[start:stop] for start, stop in zip(chunk_bounds[:-1], chunk_bounds[1:])]
+    with ProcessPoolExecutor(max_workers=n_jobs) as executor:
+        return [
+            estimate
+            for chunk_estimates in executor.map(_roll_up_blocks, [method] * len(chunks), chunks)
+            for estimate in chunk_estimates
+        ]
+
+
+def _observation_components(observed: sp.spmatrix) -> tuple[np.ndarray, np.ndarray]:
+    """Connected components of the feature-sample observation graph.
+
+    Two samples are in one component when a chain of features observed in both links them. In a
+    block-diagonal TMT matrix the components are the plexes; a label-free matrix of precursors
+    observed across runs is usually one component.
+
+    Returns:
+        ``(feature_components, sample_components)``; a sample observed in no feature gets ``-1``.
+    """
+    number_of_features, number_of_samples = observed.shape
+    coo = observed.tocoo()
+    graph = sp.coo_matrix(
+        (np.ones(len(coo.row)), (coo.row, number_of_features + coo.col)),
+        shape=(number_of_features + number_of_samples,) * 2,
+    )
+    _, labels = connected_components(graph, directed=False)
+    sample_components = labels[number_of_features:].copy()
+    sample_components[np.bincount(coo.col, minlength=number_of_samples) == 0] = -1
+    return labels[:number_of_features], sample_components
+
+
+def roll_up_feature_blocks(feature_by_sample, group_keys, method: str, n_jobs: int = 1) -> tuple[pd.Index, np.ndarray]:
+    """Roll up features into groups with a matrix rollup, one comparable block at a time.
+
+    Features that are never observed in the same samples as each other -- the plexes of a TMT study
+    -- cannot be placed on one scale by a feature-plus-sample model, so each group is rolled up
+    separately within every component of the observation graph (see :func:`_observation_components`)
+    and only over that component's samples. A group's estimates in different components are therefore
+    on different scales, as the plexes themselves are; align them afterwards (e.g., by
+    [`correct_batch_effect`][msmu.pp.correct_batch_effect]). Only one group's block within one
+    component is ever dense, so a sparse block-diagonal matrix is never densified as a whole.
+
+    Args:
+        feature_by_sample: ``(n_features, n_samples)`` sparse matrix (stored cells are the observed
+            ones) or dense array (NaN = missing), in log space.
+        group_keys: group of each feature.
+        method: a key of ``MATRIX_ROLLUP_FUNCTIONS``.
+        n_jobs: worker processes; the result does not depend on it.
+
+    Returns:
+        ``(groups, estimates)``: groups in sorted order, estimates ``(n_groups, n_samples)``.
+    """
+    if sp.issparse(feature_by_sample):
+        matrix = feature_by_sample.tocsr()
+        observed = matrix.copy()
+        observed.data = np.isfinite(observed.data).astype(float)
+        observed.eliminate_zeros()
+    else:
+        matrix = np.asarray(feature_by_sample, dtype=float)
+        observed = sp.csr_matrix(np.isfinite(matrix).astype(float))
+    number_of_samples = matrix.shape[1]
+
+    codes, groups = pd.factorize(pd.Series(group_keys), sort=True)
+    if isinstance(groups, pd.CategoricalIndex):
+        groups = pd.Index(groups.astype(object))
+    feature_components, sample_components = _observation_components(observed)
+    samples_by_component = pd.Series(np.arange(number_of_samples)).groupby(sample_components).indices
+
+    # One block per (group, component): the group's features in that component, over its samples.
+    keep = (codes >= 0) & (np.asarray(observed.sum(axis=1)).ravel() > 0)
+    feature_indices = np.flatnonzero(keep)
+    pair_frame = pd.DataFrame(
+        {"group": codes[feature_indices], "component": feature_components[feature_indices], "feature": feature_indices}
+    )
+    estimates = np.full((len(groups), number_of_samples), np.nan)
+    blocks: list[np.ndarray] = []
+    targets: list[tuple[int, np.ndarray]] = []
+    for (group_code, component), rows in pair_frame.groupby(["group", "component"], sort=True)["feature"]:
+        columns = samples_by_component[component]
+        # Rows first: slicing rows of a CSR matrix is cheap, slicing its columns is not.
+        block = dense_block(matrix[rows.to_numpy()], col_indices=columns)
+        if block.shape[0] == 1 and np.isfinite(block).sum() >= 2:
+            # One feature seen in two or more samples: both rollups return its own values, so skip
+            # the fit (most TMT peptides). Seen once, directlfq returns NaN, so it goes through.
+            estimates[group_code, columns] = block[0]
+            continue
+        blocks.append(block)
+        targets.append((group_code, columns))
+
+    for (group_code, columns), block_estimates in zip(targets, _roll_up_all_blocks(method, blocks, n_jobs)):
+        estimates[group_code, columns] = block_estimates
+    return pd.Index(groups), estimates
 
 
 # How each ``rank_method`` scores a feature from its observed values across the samples.
@@ -856,6 +951,10 @@ class Aggregator:
         self._score_method: Literal["best_pep"] = score_method
         # Worker processes for the matrix rollups (median_polish, directlfq).
         self._n_jobs: int = n_jobs
+        # Rows sharing a key form one feature of a peptide matrix rollup (see to_peptide); None: each row.
+        self._feature_key = None
+        # Peptide rollups build features and roll them up per comparable block of samples.
+        self._rolls_up_feature_blocks: bool = False
 
         self._id_agg_dict: dict = dict()  # placeholder
         self._col_to_groupby: str = ""  # placeholder
@@ -870,6 +969,8 @@ class Aggregator:
         protein_col,
         peptide_col,
         should_count_psm: bool = True,
+        n_jobs: int = 1,
+        feature_key=None,
     ):
         """
         Create a peptide-level aggregator.
@@ -882,7 +983,10 @@ class Aggregator:
             quantification_df,
             agg_method,
             score_method,
+            n_jobs=n_jobs,
         )
+        aggregator._feature_key = feature_key
+        aggregator._rolls_up_feature_blocks = True
         aggregator._col_to_groupby = peptide_col
         aggregator._protein_col = protein_col
         aggregator._id_agg_dict = {
@@ -977,6 +1081,8 @@ class Aggregator:
         """
         if self._quant_df is None:
             return None
+        if self._agg_method in MATRIX_ROLLUP_FUNCTIONS and self._rolls_up_feature_blocks:
+            return self._aggregate_quantification_by_feature_blocks()
         if isinstance(self._quant_df, SparseQuant):
             return self._aggregate_quantification_sparse()
 
@@ -1007,6 +1113,38 @@ class Aggregator:
 
         return agg_quant_df
 
+    def _aggregate_quantification_by_feature_blocks(self) -> pd.DataFrame:
+        """Roll up peptides with a matrix rollup over features built for the purpose.
+
+        With a ``feature_key`` (label-free PSMs: peptide and charge), the rows sharing a key are first
+        reduced to one feature per sample by their median -- a precursor observed across runs, which
+        is what the model compares. Without one, each row is a feature (TMT PSMs, observed in every
+        channel of their plex; precursors of a wide modality). The features are then rolled up per
+        peptide within each comparable block of samples (:func:`roll_up_feature_blocks`). The
+        features exist only for this computation.
+        """
+        row_groups = self._id_df[self._col_to_groupby].to_numpy()
+        if isinstance(self._quant_df, SparseQuant):
+            sample_by_feature = self._quant_df.matrix
+            sample_names = list(self._quant_df.sample_names)
+        else:
+            sample_names = [column for column in self._quant_df.columns if column != self._col_to_groupby]
+            sample_by_feature = self._quant_df[sample_names].to_numpy(dtype=float).T
+
+        if self._feature_key is not None:
+            feature_keys = np.asarray(self._feature_key)
+            keys, feature_by_sample = aggregate_features_by_group(sample_by_feature, feature_keys, "median")
+            group_of_key = pd.Series(row_groups).groupby(feature_keys, sort=True).first()
+            feature_groups = group_of_key.reindex(keys).to_numpy()
+        else:
+            feature_by_sample = sample_by_feature.T
+            feature_groups = row_groups
+
+        groups, estimates = roll_up_feature_blocks(feature_by_sample, feature_groups, self._agg_method, self._n_jobs)
+        group_order = self._id_df.groupby(self._col_to_groupby, observed=True).size().index
+        aggregated = pd.DataFrame(estimates, index=groups, columns=sample_names).reindex(group_order)
+        return aggregated.rename_axis(index=None)
+
     def _aggregate_quantification_sparse(self) -> pd.DataFrame:
         """Aggregate a sparse block-diagonal quantification per group without densifying it.
 
@@ -1016,8 +1154,7 @@ class Aggregator:
         aligns positionally with the aggregated identifications downstream.
         """
         if self._agg_method not in ("median", "mean", "sum"):
-            # median_polish / directlfq are peptide->protein matrix rollups and are never applied
-            # to the sparse PSM level; they run on the (dense) peptide modality in to_protein.
+            # The matrix rollups take their own path (_aggregate_quantification_by_feature_blocks).
             raise NotImplementedError(
                 f"Sparse quantification supports agg_method in ('median', 'mean', 'sum'); "
                 f"got {self._agg_method!r}."

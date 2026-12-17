@@ -389,14 +389,6 @@ def test_aggregator_quantification_directlfq():
     np.testing.assert_allclose(quant.loc["B", ["s1", "s2"]].to_numpy(dtype=float), [5.0, 6.0], atol=1e-8)
 
 
-@pytest.mark.parametrize("rejected_method", ["median_polish", "directlfq", "robust"])
-def test_to_peptide_rejects_matrix_rollups(mdata, rejected_method):
-    from msmu._preprocessing._summarise import to_peptide
-
-    with pytest.raises(ValueError, match="to_protein"):
-        to_peptide(mdata, agg_method=rejected_method)
-
-
 def test_summarisation_prep_filters_and_ranks(simple_adata):
     prep = SummarisationPrep(simple_adata, col_to_groupby="peptide")
     prep.filter_dict = {"score": ("lt", 0.5)}
