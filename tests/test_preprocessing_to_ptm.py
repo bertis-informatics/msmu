@@ -483,14 +483,15 @@ def test_sites_are_built_from_peptides_without_a_psm_count():
     assert _site_var(result)["count_peptide"].tolist() == [1]
 
 
-def test_a_site_of_a_contaminant_peptidoform_is_a_contaminant():
+def test_a_site_is_a_contaminant_when_it_names_a_contaminant_accession():
     mdata = _make_peptide_mdata(
         [
-            {"peptide": f"SPGS{PHOSPHO}PVLR", "stripped_peptide": "SPGSPVLR", "proteins": "P1", "contaminant": 1},
+            {"peptide": f"SPGS{PHOSPHO}PVLR", "stripped_peptide": "SPGSPVLR", "proteins": "P1;Cont_P3", "contaminant": 1},
             {"peptide": f"ACMPSGS{PHOSPHO}YTK", "stripped_peptide": "ACMPSGSYTK", "proteins": "P4", "contaminant": 0},
         ]
     )
+    mdata.uns["protein_info"].loc["Cont_P3"] = mdata.uns["protein_info"].loc["P3"]
 
     sites = _site_var(mm.pp.to_ptm(mdata, modi_name="phospho", modification=PHOSPHO))
 
-    assert sites["contaminant"].to_dict() == {"P1|S8": 1, "P4|S9": 0}
+    assert sites["contaminant"].to_dict() == {"Cont_P3|S8;P1|S8": 1, "P4|S9": 0}

@@ -12,7 +12,7 @@ from ..logging_utils import get_logger
 from .._core._blockdiag import aggregate_features_by_group, dense_block, is_sparse
 from .._utils._anndata import DECOY_COLUMN, _require_columns
 from .._utils._pandas import split_delimited_strings
-from .._utils.fasta import CANONICAL_CONTAMINANT_PREFIX
+from .._utils.fasta import CANONICAL_CONTAMINANT_PREFIX, CANONICAL_DECOY_PREFIX
 from .._utils.peptide import (
     MODIFICATION_TAG_CLOSER_BY_OPENER,
     is_residue_qualified_modification,
@@ -918,8 +918,23 @@ class Scorer:
         return np.fmin.reduce(np.asarray(pep_layer), axis=0, initial=np.nan)
 
 
-# A feature is a contaminant when any of the rows it summarizes is one (`.var["contaminant"] == 1`).
+# A peptide is a contaminant when any of its PSMs is one (`.var["contaminant"] == 1`): its accessions
+# include a contaminant. A protein group or PTM site is one when an accession in its name is, as
+# MaxQuant flags a protein group: a group explaining a peptide shared with a contaminant is not.
 CONTAMINANT_COLUMN = "contaminant"
+# Splits a protein group or site name into its accessions' entries ("A,B;C", "P1|S8;P2|S30").
+_FEATURE_NAME_ENTRY_SEPARATORS = re.compile(r"[;,]")
+# Ends the accession of a site entry ("P1|S8").
+_SITE_SEPARATOR = "|"
+
+
+def _names_a_contaminant(feature_name: str, *, site: bool) -> bool:
+    """Whether an accession in a protein group or PTM site name carries the canonical contaminant prefix."""
+    for entry in _FEATURE_NAME_ENTRY_SEPARATORS.split(feature_name):
+        accession = entry.rsplit(_SITE_SEPARATOR, 1)[0] if site else entry
+        if accession.removeprefix(CANONICAL_DECOY_PREFIX).startswith(CANONICAL_CONTAMINANT_PREFIX):
+            return True
+    return False
 
 
 # Columns a rollup carries up only when its input has them: without `PEP` there is no score (and
@@ -962,6 +977,8 @@ class Aggregator:
         self._rolls_up_feature_blocks: bool = False
 
         self._id_agg_dict: dict = dict()  # placeholder
+        # Protein groups and PTM sites read the contaminant flag from the accessions in their name.
+        self._contaminant_from_name: Literal["protein", "site"] | None = None
         self._col_to_groupby: str = ""  # placeholder
 
     @classmethod
@@ -1030,10 +1047,10 @@ class Aggregator:
             "count_stripped_peptide": ("stripped_peptide", "nunique"),
             "PEP": ("PEP", Scorer.func(score_method)),
             DECOY_COLUMN: (DECOY_COLUMN, "first"),
-            CONTAMINANT_COLUMN: (CONTAMINANT_COLUMN, "max"),
             # Constant within a group: a group's peptides are all unique to it or all shared.
             "peptide_type": ("peptide_type", "first"),
         }
+        aggregator._contaminant_from_name = "protein"
 
         return aggregator
 
@@ -1057,13 +1074,19 @@ class Aggregator:
             "count_stripped_peptide": ("stripped_peptide", "nunique"),
             "modified_protein": ("modified_protein", "first"),
             "count_site": ("count_site", "first"),
-            CONTAMINANT_COLUMN: (CONTAMINANT_COLUMN, "max"),
         }
+        aggregator._contaminant_from_name = "site"
 
         return aggregator
 
     def aggregate_identification(self) -> pd.DataFrame:
-        return self._aggregate_available_columns(self._id_df, self._id_agg_dict)
+        aggregated = self._aggregate_available_columns(self._id_df, self._id_agg_dict)
+        if self._contaminant_from_name is not None and CONTAMINANT_COLUMN in self._id_df.columns:
+            site = self._contaminant_from_name == "site"
+            flags = [int(_names_a_contaminant(str(name), site=site)) for name in aggregated.index]
+            position = aggregated.columns.get_loc(DECOY_COLUMN) + 1 if DECOY_COLUMN in aggregated.columns else len(aggregated.columns)
+            aggregated.insert(position, CONTAMINANT_COLUMN, flags)
+        return aggregated
 
     def _aggregate_available_columns(self, table: pd.DataFrame, agg_dict: dict) -> pd.DataFrame:
         """Aggregate ``table`` per group, skipping the optional source columns it does not carry."""

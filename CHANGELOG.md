@@ -75,9 +75,10 @@ from git tags via setuptools-scm.
 
 - **msmu needs Python 3.13.** apb-catalog, now a required dependency, supports Python 3.13 and
   later only, so on Python 3.12 an installer fell back to msmu 0.4.5 without saying why.
-- **Peptides and protein groups carry the `contaminant` flag.** `to_peptide`, `to_protein` and
-  `to_ptm` set `contaminant` to 1 where any PSM, peptide or peptidoform they summarize is a
-  contaminant, so contaminants are filtered at every level with `mm.pp.filter`. The new column
+- **Peptides, protein groups and PTM sites carry the `contaminant` flag.** A peptide is a
+  contaminant when one of its PSMs is; a protein group or site when an accession in its name is
+  (`Cont_`), as MaxQuant flags protein groups, so a target protein explaining a peptide it shares
+  with a contaminant is not flagged. Contaminants are then filtered at every level with `mm.pp.filter`. The new column
   changes the output hash of those steps, so replay a history recorded earlier with `verify=False`.
 - **`tl.umap` gives the same embedding on every call.** `random_state` defaults to `0`, as for
   `pca`, and with umap-learn 0.6 or later `compatibility_layout=True` keeps the layout of umap-learn
