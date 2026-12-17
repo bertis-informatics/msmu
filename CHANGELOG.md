@@ -48,9 +48,11 @@ from git tags via setuptools-scm.
   reports one next to the accessions (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`,
   FragPipe `Protein`; a rule document's `protein_assignment` column), parsed like `proteins`.
   `to_peptide` carries it to the peptide modality.
-- **`mm.pp.infer_protein(method="engine")` uses the engine's protein groups as they are.**
+- **`mm.pp.infer_protein(method="engine")` uses the engine's protein groups.**
   `engine_protein_group` becomes `protein_group` with no accession removed and no groups merged,
-  the route for a DIA-NN report without decoys. `protein_map` lists an accession with its protein
+  the route for a DIA-NN report without decoys. A group is written as parsimony writes one, its
+  members joined by `,` (DIA-NN's `P1;P2` becomes `P1,P2`), so `;` means "several groups" whichever
+  method made them. `protein_map` lists an accession with its protein
   groups; a group the engine wrote for shared peptides (`P1;P2` beside `P1`) stays in
   `peptide_map`, so `adjust_ptm_by_protein` divides a site by a protein group whether those
   peptides were kept or discarded. The default, `method="parsimony"`, is unchanged.
@@ -71,10 +73,20 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **msmu needs Python 3.13.** apb-catalog, now a required dependency, supports Python 3.13 and
+  later only, so on Python 3.12 an installer fell back to msmu 0.4.5 without saying why.
+- **Peptides, protein groups and PTM sites carry the `contaminant` flag.** A peptide is a
+  contaminant when one of its PSMs is; a protein group or site when an accession in its name is
+  (`Cont_`), as MaxQuant flags protein groups, so a target protein explaining a peptide it shares
+  with a contaminant is not flagged. Contaminants are then filtered at every level with `mm.pp.filter`. The new column
+  changes the output hash of those steps, so replay a history recorded earlier with `verify=False`.
+- **`tl.umap` gives the same embedding on every call.** `random_state` defaults to `0`, as for
+  `pca`, and with umap-learn 0.6 or later `compatibility_layout=True` keeps the layout of umap-learn
+  0.5, which a later umap-learn release would otherwise change. A UMAP recorded without a seed
+  could not be replayed.
 - **A DIA `psm` modality gives no `count_psm`.** Its rows are one run's precursor each, so the
   former `count_psm` counted precursor-run pairs; `count_precursor` and `count_run` replace it, at
   the peptide and protein level (`to_ptm` drops it with them).
-
 - **A read of identifications only leaves `.X` as `None`.** The `psm` of a label-free DDA read
   (Sage `results.sage.tsv`, with or without `lfq.tsv`, and any read without a quantification) held
   a run x PSM matrix of NaN; it now has no `.X`, msmu's "no quantification" contract, and the same
@@ -170,11 +182,23 @@ from git tags via setuptools-scm.
 
 ### Removed
 
+- **`mm.merge_mudata`,** deprecated since 0.4.0; use `mm.dt.concat`. A recorded history that
+  calls it still replays.
+- **`normalise`'s `batch_key`, `fraction_key` and `fraction` arguments;** use `group_obs` and
+  `group_var` (`group_var="filename"` for `fraction=True`). A recorded history that passes them
+  replays with the current names.
+- **`run_de`'s `_force_resample` argument,** a testing switch, and the notice that limma became
+  the default engine in 0.3.0.
 - **The `mm.dt` decoy-table paths.** `dt.assign(on="decoy")` and the `"<modality>.decoy"` path of
   `dt.map`, `dt.replace` and `dt.drop` raise an error pointing to `<modality>.var`.
 
 ### Fixed
 
+- **`write_csv` writes the feature names.** The first column holds `.var_names` (`protein_group`
+  for a `protein` modality, `<modality>_id` otherwise); a protein table had no column naming its
+  protein groups.
+- **`run_de(expr=None)` leaves out samples without a group.** A sample whose `category` is missing
+  was counted among "all other groups".
 - **`to_ptm(top_n=...)` ranks the peptidoforms of each site.** It failed with `KeyError: 'ptm_site'`.
 - **`mm.read` reads AlphaDIA's retention time in minutes with apb-catalog 0.1.8 and later.**
   apb-catalog 0.1.8 dropped the `qualifier.unit` column that said AlphaDIA 1.12/2.x write seconds,
