@@ -481,3 +481,16 @@ def test_sites_are_built_from_peptides_without_a_psm_count():
     assert list(result["phospho_site"].var_names) == ["P1|S8"]
     assert "count_psm" not in _site_var(result).columns
     assert _site_var(result)["count_peptide"].tolist() == [1]
+
+
+def test_a_site_of_a_contaminant_peptidoform_is_a_contaminant():
+    mdata = _make_peptide_mdata(
+        [
+            {"peptide": f"SPGS{PHOSPHO}PVLR", "stripped_peptide": "SPGSPVLR", "proteins": "P1", "contaminant": 1},
+            {"peptide": f"ACMPSGS{PHOSPHO}YTK", "stripped_peptide": "ACMPSGSYTK", "proteins": "P4", "contaminant": 0},
+        ]
+    )
+
+    sites = _site_var(mm.pp.to_ptm(mdata, modi_name="phospho", modification=PHOSPHO))
+
+    assert sites["contaminant"].to_dict() == {"P1|S8": 1, "P4|S9": 0}

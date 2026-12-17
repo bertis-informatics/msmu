@@ -43,25 +43,6 @@ _STAT_METHODS = _PERMUTATION_METHODS + ("limma",)
 # caller's ``n_resamples`` — keeping limma results reproducible regardless of that permutation knob.
 _FC_GUIDANCE_LINE_RESAMPLES = 1000
 
-# BID-71 transition notice: the default DE engine changed to limma. Shown once per process while
-# limma runs, so callers who relied on the old permutation default notice the change. A literal
-# default (not a sentinel) can't tell an explicit "limma" from the default, so this fires for any
-# limma run — once per session keeps it unobtrusive.
-# TODO(BID-71): remove this notice in the release after the one that ships the new default.
-_default_engine_notice_shown = False
-
-
-def _notify_default_engine_transition(stat_method: str) -> None:
-    global _default_engine_notice_shown
-    if stat_method != "limma" or _default_engine_notice_shown:
-        return
-    _default_engine_notice_shown = True
-    logger.warning(
-        "mm.tl.run_de: the default DE engine is now 'limma' (previously a permutation test). "
-        "Pass stat_method explicitly to choose an engine. This notice will be removed in a future release."
-    )
-
-
 @dataclass(frozen=True)
 class DeaInputs:
     """Prepared inputs for one DE comparison, read from the MuData exactly once.
@@ -112,7 +93,8 @@ class DeaInputs:
             expr_samples = obs.loc[obs[category] == expr].index.to_list()
             expr_label = expr
         else:
-            expr_samples = obs.loc[obs[category] != ctrl].index.to_list()
+            # Samples without a group (a missing category) belong to no group, so not to the others either.
+            expr_samples = obs.loc[(obs[category] != ctrl) & obs[category].notna()].index.to_list()
             expr_label = "all_other_groups"
 
         return cls(
@@ -192,7 +174,6 @@ class PermutationEngine(DeEngine):
         n_resamples: int,
         log_transformed: bool,
         min_pct: float,
-        force_resample: bool,
         p_adjust: str,
     ) -> None:
         self.stat_method = stat_method
@@ -200,7 +181,6 @@ class PermutationEngine(DeEngine):
         self.n_resamples = n_resamples
         self.log_transformed = log_transformed
         self.min_pct = min_pct
-        self.force_resample = force_resample
         # Concrete correction for the q-value (already resolved from "auto" to "empirical"):
         # "empirical" (FDR from the null) or an R p.adjust method applied to the permutation p-values.
         # Named p_adjust to match the public run_de knob; passed to PermutationTest as its ``fdr``.
@@ -232,7 +212,7 @@ class PermutationEngine(DeEngine):
             ctrl_arr=valid_ctrl_arr,
             expr_arr=valid_expr_arr,
             n_resamples=self.n_resamples,
-            _force_resample=self.force_resample,
+            _force_resample=False,
             fdr=self.p_adjust,
         )
         test_res = perm_test.run(
@@ -354,7 +334,6 @@ def run_de(
     interaction_levels: list | None = None,
     covariates: list[str] | None = None,
     p_adjust: str = "auto",
-    _force_resample: bool = False,
 ) -> DeaResult:
     """Run Differential Expression Analysis (DEA) between two groups in a `MuData` object.
 
@@ -367,8 +346,8 @@ def run_de(
         modality: Modality name within the `MuData` to analyze.
         category: `.obs` column containing the group labels.
         ctrl: Name of the control group.
-        expr: Name of the experimental group. If `None`, all other groups are used
-            (not supported for `stat_method="limma"`, which needs an explicit group).
+        expr: Name of the experimental group. If `None`, all other groups are used, leaving out samples
+            whose `category` is missing (not supported for `stat_method="limma"`, which needs an explicit group).
         layer: Layer containing intensities. If `None`, uses `.X`. Defaults to `None`.
         min_pct: Minimum observed fraction required in every compared group or design cell.
             Defaults to `0.0`; the selected test must still be estimable. Features below this
@@ -386,7 +365,6 @@ def run_de(
         p_adjust: Correction for `q_value`: `"auto"`, `"bh"`, `"by"`, `"bonferroni"`, `"holm"`,
             `"hochberg"`, `"hommel"`, or `"empirical"`. Defaults to `"auto"`: `"bh"` for limma
             and `"empirical"` for permutation methods. `"empirical"` is permutation-only.
-        _force_resample: If `True`, forces resampling even if the number of resamples exceeds the number of combinations.
 
     Returns:
         `DeaResult` containing DE analysis results.
@@ -402,9 +380,6 @@ def run_de(
         fig = result.plot_volcano(log2fc_threshold=1.)
         ```
     """
-    # Notify before validating so a migrating expr=None caller (old default "vs all other groups")
-    # learns the default engine changed before hitting limma's "explicit expr required" error.
-    _notify_default_engine_transition(stat_method)
     _validate_run_de_args(stat_method, expr, interaction, interaction_levels, covariates, n_resamples, p_adjust)
 
     # 1. Data validation: read the modality once, then let the engine validate the features. The
@@ -418,7 +393,6 @@ def run_de(
         stat_method,
         n_resamples=n_resamples,
         log_transformed=log_transformed,
-        force_resample=_force_resample,
         min_pct=min_pct,
         category=category,
         ctrl=ctrl,
@@ -547,7 +521,6 @@ def _select_engine(
     *,
     n_resamples: int,
     log_transformed: bool,
-    force_resample: bool,
     min_pct: float,
     category: str,
     ctrl: str,
@@ -575,7 +548,6 @@ def _select_engine(
         n_resamples=n_resamples,
         log_transformed=log_transformed,
         min_pct=min_pct,
-        force_resample=force_resample,
         p_adjust=correction,
     )
 

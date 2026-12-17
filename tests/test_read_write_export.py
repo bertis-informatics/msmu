@@ -67,7 +67,7 @@ def test_write_csv_creates_file(tmp_path, psm_mdata_export):
         quantification=False,
     )
     content = output.read_text().splitlines()
-    assert content[0] == "filename"
+    assert content[0] == "psm_id,filename"
 
 
 def test_exports_skip_logging_and_hashing(tmp_path, psm_mdata_export, monkeypatch):
@@ -157,3 +157,23 @@ def test_mdata_write_h5mu_preserves_provenance(tmp_path, psm_mdata_export):
     mdata.write_h5mu(output)
     assert output.exists()
     assert get_log(mudata.read_h5mu(output)) == before
+
+
+def test_write_csv_starts_with_the_feature_names(tmp_path, psm_mdata_export):
+    output = Path(tmp_path) / "psm.csv"
+    write_csv(psm_mdata_export, modality="psm", filename=output, sep=",", include=["filename"], quantification=False)
+
+    written = pd.read_csv(output)
+
+    assert written.columns.tolist() == ["psm_id", "filename"]
+    assert written["psm_id"].astype(str).tolist() == psm_mdata_export["psm"].var_names.astype(str).tolist()
+
+
+def test_write_csv_names_the_protein_groups(tmp_path, psm_mdata_export):
+    mdata = psm_mdata_export.copy()
+    mdata.mod["protein"] = mdata.mod["psm"].copy()
+    output = Path(tmp_path) / "protein.csv"
+
+    write_csv(mdata, modality="protein", filename=output, sep=",", include=["filename"], quantification=False)
+
+    assert pd.read_csv(output).columns.tolist() == ["protein_group", "filename"]

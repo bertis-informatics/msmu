@@ -115,9 +115,6 @@ def normalise(
     layer: str | None = None,
     group_obs: str | None = None,
     group_var: str | None = None,
-    batch_key: str | None = None,
-    fraction_key: str | None = None,
-    fraction: bool = False,
 ) -> md.MuData:
     """
     Normalize data in `MuData` object.
@@ -134,9 +131,6 @@ def normalise(
         group_var: Column name in ``adata.var`` defining feature groups (e.g., ``"filename"`` for
             fractionated TMT or label-free workflows). If provided, normalization is performed
             independently within each group. If `None`, no `.var` grouping is applied.
-        batch_key: Deprecated alias for ``group_obs``.
-        fraction_key: Deprecated alias for ``group_var``.
-        fraction: Deprecated. If `True`, equivalent to ``group_var="filename"``.
 
     Returns:
         Normalized copy of the `MuData` object; the selected `.X` or layer is updated in the copy.
@@ -166,21 +160,6 @@ def normalise(
         Decoy features (`.var["decoy"] == 1`) are always left out of the normalization and keep
         their values.
     """
-    if batch_key is not None:
-        logger.warning("`batch_key` is deprecated; use `group_obs` instead.")
-        if group_obs is None:
-            group_obs = batch_key
-    if fraction_key is not None:
-        logger.warning("`fraction_key` is deprecated; use `group_var` instead.")
-        if group_var is None:
-            group_var = fraction_key
-    if fraction:
-        logger.warning(
-            "`fraction=True` is deprecated; use `group_var='filename'` instead.",
-        )
-        if group_var is None:
-            group_var = "filename"
-
     axis: str = "obs"
 
     mdata = copy_mudata(mdata)
@@ -415,13 +394,10 @@ def normalize(
     layer: str | None = None,
     group_obs: str | None = None,
     group_var: str | None = None,
-    batch_key: str | None = None,
-    fraction_key: str | None = None,
-    fraction: bool = False,
 ) -> md.MuData:
     """American-English alias of [`normalise`][msmu.pp.normalise].
 
-    All parameters, return values, grouping rules, and deprecated arguments are identical; see the linked API for the full contract. Returns a normalized copy.
+    All parameters, return values and grouping rules are identical; see the linked API for the full contract. Returns a normalized copy.
 
     Examples:
         ```python
@@ -436,9 +412,6 @@ def normalize(
         layer=layer,
         group_obs=group_obs,
         group_var=group_var,
-        batch_key=batch_key,
-        fraction_key=fraction_key,
-        fraction=fraction,
     )
 
 
