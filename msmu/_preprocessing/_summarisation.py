@@ -439,6 +439,63 @@ def _fit_additive_model(
     return feature_effects, sample_effects
 
 
+def _exactly_fitted_cell_mask(feature_index: np.ndarray, sample_index: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    """Mark the observed cells that the additive model fits exactly, whatever their value.
+
+    Take the features and the samples as nodes and every observed cell as an edge between its feature
+    and its sample. A cell that is the only link between two parts of this graph (a bridge) can always
+    be matched by shifting one part against the other, so its residual is zero: the only observation
+    of a feature, the only observation of a sample, or the one cell joining two blocks of samples.
+    Cells on a cycle are constrained by the other cells of the cycle and keep a real residual.
+
+    Bridges are found with one depth-first pass (Tarjan's low-link), written without recursion.
+    """
+    number_of_features, number_of_samples = shape
+    number_of_cells = feature_index.size
+    exactly_fitted = np.zeros(number_of_cells, dtype=bool)
+    if number_of_cells == number_of_features * number_of_samples and min(shape) >= 2:
+        return exactly_fitted  # a complete matrix has no bridge
+
+    number_of_nodes = number_of_features + number_of_samples
+    neighbours: list[list[tuple[int, int]]] = [[] for _ in range(number_of_nodes)]
+    for cell, (feature, sample) in enumerate(zip(feature_index.tolist(), sample_index.tolist())):
+        sample_node = number_of_features + sample
+        neighbours[feature].append((sample_node, cell))
+        neighbours[sample_node].append((feature, cell))
+
+    discovery = [-1] * number_of_nodes
+    low_link = [0] * number_of_nodes
+    counter = 0
+    for root in range(number_of_nodes):
+        if discovery[root] != -1 or not neighbours[root]:
+            continue
+        discovery[root] = low_link[root] = counter
+        counter += 1
+        stack = [(root, -1, 0)]  # node, cell it was entered through, next neighbour to visit
+        while stack:
+            node, entry_cell, position = stack[-1]
+            if position < len(neighbours[node]):
+                stack[-1] = (node, entry_cell, position + 1)
+                neighbour, cell = neighbours[node][position]
+                if cell == entry_cell:
+                    continue
+                if discovery[neighbour] == -1:
+                    discovery[neighbour] = low_link[neighbour] = counter
+                    counter += 1
+                    stack.append((neighbour, cell, 0))
+                elif discovery[neighbour] < low_link[node]:
+                    low_link[node] = discovery[neighbour]
+            else:
+                stack.pop()
+                if stack:
+                    parent = stack[-1][0]
+                    if low_link[node] < low_link[parent]:
+                        low_link[parent] = low_link[node]
+                    if low_link[node] > discovery[parent]:
+                        exactly_fitted[entry_cell] = True
+    return exactly_fitted
+
+
 def _huber_fit_comparable_samples(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     """Fit the additive model by Huber M-estimation on samples already known to be comparable.
 
@@ -446,15 +503,16 @@ def _huber_fit_comparable_samples(feature_by_sample_matrix: np.ndarray) -> np.nd
     scale is the MAD of the residuals (``median(|r|) / 0.6745``), the weights are Huber's
     ``min(1, k / |r / scale|)``, and the loop stops on the relative change of the residuals.
 
-    One departure from ``rlm``: the MAD leaves out the features observed in a single sample. Such a
-    feature is fitted exactly by its own effect, so its residual is zero whatever the noise. Counted
-    in, these zeros shrink the scale -- to rounding error once they are half of the cells, where the
-    weights then rest on floating-point noise. Without such features the fit is ``rlm``'s.
+    One departure from ``rlm``: the MAD leaves out the cells the model fits exactly whatever their
+    value (see ``_exactly_fitted_cell_mask``), such as the only observation of a feature. Their
+    residual is zero by construction, not because the noise is small. Counted in, these zeros shrink
+    the scale -- to rounding error once they are half of the cells, where the weights then rest on
+    floating-point noise and the fit becomes arbitrary. Without such cells the fit is ``rlm``'s.
     """
     feature_index, sample_index = np.nonzero(~np.isnan(feature_by_sample_matrix))
     values = feature_by_sample_matrix[feature_index, sample_index]
     shape = feature_by_sample_matrix.shape
-    informative_cell_mask = _comparable_feature_mask(~np.isnan(feature_by_sample_matrix))[feature_index]
+    informative_cell_mask = ~_exactly_fitted_cell_mask(feature_index, sample_index, shape)
 
     weights = np.ones_like(values)
     feature_effects, sample_effects = _fit_additive_model(values, feature_index, sample_index, weights, shape)
@@ -494,7 +552,7 @@ def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     observed in at least two samples, or outside the largest group of linked samples, is ``NaN`` --
     there the model leaves the difference undetermined (``robustSummary`` drops the inestimable
     coefficients and reports the rest without this check). Otherwise the fit follows ``robustSummary``:
-    ``MASS::rlm`` defaults, with the scale taken from the features observed in more than one sample,
+    ``MASS::rlm`` defaults, with the scale taken from the cells the model does not fit exactly,
     and the level is the mean feature effect (its sum contrast), not the median feature effect of
     median polish. Input must be log-space.
 
