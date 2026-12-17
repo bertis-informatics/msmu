@@ -11,7 +11,7 @@ The summarization process generally involves:
 1. **Feature selection**  
    Selecting features to include in the aggregation based on criteria such as peptide type (unique/shared), precursor isolation purity, or abundance.
 2. **Intensity aggregation**  
-   Aggregation of quantification values with either a column-wise reduction (`median`, `mean`, `sum`) or, at the protein level, a matrix rollup that models per-peptide response factors (`median_polish`, `directlfq`). See [Aggregation methods](#aggregation_methods) below.
+   Aggregation of quantification values with either a column-wise reduction (`median`, `mean`, `sum`) a matrix rollup that models per-feature response factors (`median_polish`, `directlfq`). See [Aggregation methods](#aggregation_methods) below.
 3. **Computing identification confidence scores (PEP, q-value) at the new level when possible.**  
    Calculating PEP and q-values for the aggregated features using appropriate methods.
 
@@ -29,7 +29,7 @@ A group with no observed value in a sample is `NaN` under every method, `sum` in
 - `median_polish` fits Tukey's additive model `value = overall + peptide_effect + sample_effect + residual` by iteratively sweeping out row and column medians; the per-sample estimate is `overall + sample_effect`. This follows R's `stats::medpolish`, the protein summarization used by MSstats ([Choi et al. (2014)](#ref-choi-2014)), except in how peptides missing from some samples are treated; see [Missing values in median polish](#missing_values_in_median_polish) below.
 - `directlfq` applies the DirectLFQ rollup ([Ammar et al. (2023)](#ref-ammar-2023)): it aligns each peptide's intensity trace onto a common within-group scale and takes the per-sample median of the aligned traces. DirectLFQ is MaxLFQ-inspired but a *distinct* algorithm from the classical MaxLFQ pairwise-ratio least-squares, so the two are correlated, not identical.
 
-Because they model per-peptide response factors — meaningful when combining *distinct* peptides into a protein, but not when combining replicate PSMs of the *same* peptide — the matrix rollups are offered only at the peptide-to-protein step ([`to_protein`](../reference/pp/to_protein.md) and [`to_ptm`](../reference/pp/to_ptm.md)). [`to_peptide`](../reference/pp/to_peptide.md) accepts only the column-wise reductions.
+At the peptide-to-protein step ([`to_protein`](../reference/pp/to_protein.md) and [`to_ptm`](../reference/pp/to_ptm.md)) the features are the peptides. [`to_peptide`](../reference/pp/to_peptide.md) accepts the matrix rollups too; see [Matrix rollups at the peptide level](#matrix_rollups_at_the_peptide_level).
 
 **Important:** `median_polish` and `directlfq` are additive / log-space methods and must be applied to log2-transformed data. Call [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) before summarizing with them.
 
@@ -94,7 +94,17 @@ This step aggregates PSMs and their quantification values by `peptide` (non-redu
 Peptide-level PEP is calculated with `best_pep` method by default and peptide-level q-values are computed using a conservative approach when decoy features are present.
 For a `precursor` modality the scores are read from its `PEP` layer: the best value over the peptide's precursors and runs.
 
-For quantification aggregation, the default method is `median`, and an optional `top_n` argument can be used to restrict aggregation using top N (e.g., top 3) features within each peptide. Feature ranking is based on `median_intensity` unless specified otherwise. Only the column-wise reductions (`median`, `mean`, `sum`) are available at the peptide level; the matrix rollups belong to the protein step (see [Aggregation methods](#aggregation_methods)).
+For quantification aggregation, the default method is `median`, and an optional `top_n` argument can be used to restrict aggregation using top N (e.g., top 3) features within each peptide. Feature ranking is based on `median_intensity` unless specified otherwise. `median_polish` and `directlfq` can be used here as well; see below.
+
+### Matrix rollups at the peptide level
+
+A peptide is often measured as several features that respond differently: charge states 2+ and 3+ of one peptide, or several PSMs of one TMT peptide. With a column-wise reduction the peptide's value jumps between samples where a different set of those features is observed. `median_polish` and `directlfq` fit a response factor per feature instead. The features are built inside the call and are not stored:
+
+- **Label-free PSMs** (one run each, as `mm.read` gives DIA-NN or DDA identifications): the PSMs of one peptide and charge state are combined into one precursor feature, the median of its PSMs in each run, and the precursors of the peptide are rolled up across the runs.
+- **TMT PSMs**: each PSM spans the channels of its plex, so each PSM is a feature. Samples that share no PSM (the plexes) cannot be put on one scale by the model, so the rollup runs within each plex and its values in different plexes stay on different scales. Align them afterwards, e.g. with [`mm.pp.correct_batch_effect()`](../reference/pp/correct_batch_effect.md).
+- **A wide `precursor` modality**: each precursor is a feature.
+
+For DDA label-free data, the quantity usually comes per peptide from a separate quantifier (Sage `lfq.tsv`, FlashLFQ, IonQuant) and PSMs carry no intensities, so there is nothing to roll up at this step. Both rollups keep their own behaviour here; for example, `directlfq` returns `NaN` for a single precursor observed in one sample only, as DirectLFQ does. The matrix rollups need log2 values, and `n_jobs` spreads them over worker processes without changing the result.
 
 In TMT studies, PSMs with low precursor isolation purity may be excluded prior to quantification aggregation to remove spectra with low quantitative accuracy. Precursor isolation purity should be computed with [`mm.tl.compute_precursor_isolation_purity()`](../reference/tl/compute_precursor_isolation_purity.md) before calling [`to_peptide()`](../reference/pp/to_peptide.md). A `purity_threshold` (commonly `0.7`) can be applied during aggregation.
 

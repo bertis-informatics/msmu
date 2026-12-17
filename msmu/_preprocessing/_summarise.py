@@ -33,11 +33,14 @@ warnings.filterwarnings(action="ignore", message="Mean of empty slice")
 
 logger = get_logger(__name__)
 
-# median_polish and directlfq model per-feature response factors, which is meaningful when
-# combining distinct peptides into a protein but not when combining PSMs of the same peptide
-# (replicate measurements, typically 1-3 per peptide). PSM->peptide is restricted to the
-# column-wise reductions; the matrix rollups belong to the peptide->protein step (to_protein).
-PEPTIDE_AGG_METHODS: tuple[str, ...] = ("median", "mean", "sum")
+# The column-wise reductions and the matrix rollups. A matrix rollup at this step models a response
+# factor per feature: per charge state of a label-free peptide (its PSMs are first combined into one
+# feature per peptide and charge), per PSM of a TMT peptide, within each plex.
+PEPTIDE_AGG_METHODS: tuple[str, ...] = ("median", "mean", "sum", *MATRIX_ROLLUP_METHODS)
+# Label of a TMT modality; its PSMs carry every channel of their plex, so each PSM is a feature.
+TMT_LABEL: str = "tmt"
+# Joins peptide and charge into the key of a label-free precursor feature.
+PRECURSOR_KEY_SEPARATOR: str = "\x1f"
 
 # Modalities `to_peptide` can summarize. Both hold identifications of peptide ions; they differ in
 # layout: `psm` has one variable per identification (long), `precursor` one per precursor with the
@@ -56,11 +59,12 @@ REPORTED_Q_VALUE_THRESHOLD: float = 0.01
 def to_peptide(
     mdata: md.MuData,
     layer: str | None = None,
-    agg_method: Literal["median", "mean", "sum"] = "median",
+    agg_method: Literal["median", "mean", "sum", "median_polish", "directlfq"] = "median",
     purity_threshold: float | None = 0.7,  # for tmt data
     top_n: int | None = None,
     rank_method: Literal["median_intensity", "total_intensity", "max_intensity", "mean_intensity"] = "median_intensity",
     calculate_q: bool = True,
+    n_jobs: int = 1,
 ) -> md.MuData:
     """Summarize PSM-level data to peptide-level data.
 
@@ -91,21 +95,18 @@ def to_peptide(
     Parameters:
         mdata: `MuData` object containing PSM-level data (`psm`) or wide precursor-level data (`precursor`).
         layer: Layer to use for quantification aggregation. If `None`, the default layer (`.X`) will be used. Defaults to `None`.
-        agg_method: Aggregation method for quantification to use. One of `"median"`, `"mean"`, or `"sum"`. Defaults to `"median"`. The matrix rollups `"median_polish"` and `"directlfq"` are not offered here; they model per-peptide response factors and belong to the peptide-to-protein step ([`to_protein`][msmu.pp.to_protein]).
+        agg_method: Aggregation method for quantification to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, or `"directlfq"`. Defaults to `"median"`. The column-wise reductions combine each sample's values independently. The matrix rollups fit a response factor per feature, so a peptide's value does not jump when the features observed change between samples. Features are built for the computation only: for label-free PSMs, one per peptide and charge (the median of its PSMs in each run); for TMT PSMs, each PSM, rolled up within its plex only -- align the plexes afterwards, e.g. with [`correct_batch_effect`][msmu.pp.correct_batch_effect]; for a wide `precursor` modality, each precursor. Both assume log2 quantification (apply [`log2_transform`][msmu.pp.log2_transform] first).
         purity_threshold: Purity threshold for TMT data quantification aggregation (does not filter out features). If `None`, no filtering is applied. Defaults to `0.7`.
         top_n: Number of top features to consider for summarization. If `None`, all features are used. Defaults to `None`.
         rank_method: Method to rank features when selecting `top_n`. Defaults to `"median_intensity"`.
         calculate_q: Whether to calculate q-values. Defaults to `True`.
+        n_jobs: Number of worker processes for `"median_polish"` and `"directlfq"`. The result does not depend on it. Defaults to `1`.
 
     Returns:
         `MuData` object containing peptide-level data.
     """
     if agg_method not in PEPTIDE_AGG_METHODS:
-        raise ValueError(
-            f"to_peptide supports agg_method in {PEPTIDE_AGG_METHODS}, got {agg_method!r}. "
-            "The matrix rollups 'median_polish' and 'directlfq' model per-peptide response "
-            "factors and are intended for the peptide-to-protein step (to_protein)."
-        )
+        raise ValueError(f"to_peptide supports agg_method in {PEPTIDE_AGG_METHODS}, got {agg_method!r}.")
 
     mdata = copy_mudata(mdata)
     source_modality = _resolve_peptide_source_modality(mdata)
@@ -141,6 +142,8 @@ def to_peptide(
         )  # e.g., ("total_intensity", 3)
 
     identification_df, quantification_df = summarisation_prep.prep()
+    if agg_method in MATRIX_ROLLUP_METHODS and quantification_df is not None:
+        warn_if_not_log_scale(quantification_df, context=f"to_peptide(agg_method='{agg_method}')")
     logger.debug(
         "Prepared peptide summarisation inputs: ident=%s quant=%s",
         identification_df.shape,
@@ -163,6 +166,8 @@ def to_peptide(
         protein_col=_protein_col,
         peptide_col=_peptide_col,
         should_count_psm=source_modality == PSM_MODALITY,
+        n_jobs=n_jobs,
+        feature_key=_rollup_feature_key(identification_df, source_modality, source_status.label),
     )
 
     # Aggregate identification and quantification data
@@ -496,3 +501,20 @@ def to_ptm(
     get_anndata_mod(mdata, modality_name).uns["level"] = "ptm_site"
 
     return mdata
+
+
+def _rollup_feature_key(identification_df: pd.DataFrame, source_modality: str, label: str | None) -> pd.Series | None:
+    """Key of the feature a matrix rollup models at peptide level, per identification.
+
+    A wide precursor modality and a TMT modality already hold one feature per row (a precursor
+    across runs; a PSM across its plex's channels), so no key is needed. A label-free PSM is seen in
+    one run only; its PSMs are first combined into one feature per peptide and charge state.
+    """
+    if source_modality == PRECURSOR_MODALITY or label == TMT_LABEL:
+        return None
+    peptides = identification_df["peptide"].astype(str)
+    if "charge" not in identification_df.columns:
+        logger.warning("No 'charge' column found; each peptide is modelled as one feature across runs.")
+        return peptides
+    charges = identification_df["charge"].astype("string").fillna("")
+    return peptides + PRECURSOR_KEY_SEPARATOR + charges
