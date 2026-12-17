@@ -532,7 +532,23 @@ def test_to_peptide_summarises_a_wide_precursor_modality(wide_precursor_mdata):
         peptide.X, np.array([[15.0, 30.0, np.nan, 5.0, np.nan], [12.0, 34.0, 40.0, np.nan, 6.0]])
     )
     # A precursor is not a PSM, so no count_psm; the scores come from the PEP layer.
-    assert peptide.var.columns.tolist() == ["peptide", "proteins", "stripped_peptide", "PEP", "decoy", "q_value"]
+    assert peptide.var.columns.tolist() == [
+        "peptide",
+        "proteins",
+        "stripped_peptide",
+        "count_precursor",
+        "count_precursor_quantified",
+        "count_run",
+        "PEP",
+        "decoy",
+        "q_value",
+    ]
+    # AAK has two precursors, both quantified, identified in both runs; the fixture has no charge,
+    # so a precursor is a variable.
+    assert peptide.var["count_precursor"].tolist() == [2, 1, 1, 1, 1]
+    assert peptide.var["count_precursor_quantified"].tolist() == [2, 1, 1, 1, 1]
+    assert peptide.var["count_run"].tolist() == [2, 2, 1, 1, 1]
+    np.testing.assert_array_equal(peptide.layers["count_precursor"], [[2, 1, 0, 1, 0], [1, 1, 1, 0, 1]])
     assert peptide.var["proteins"].tolist() == ["P1", "P2", "P3", "decoy_P8", "decoy_P9"]
     assert "decoy" not in peptide.uns
     assert mdata["precursor"].shape == (2, 6)
@@ -580,7 +596,15 @@ def test_to_peptide_summarises_only_quantification_without_a_pep_layer(wide_prec
         peptide.X, np.array([[15.0, 30.0, np.nan, 5.0, np.nan], [12.0, 34.0, 40.0, np.nan, 6.0]])
     )
     # The decoys are still carried up, with nothing to compare their PEP against.
-    assert peptide.var.columns.tolist() == ["peptide", "proteins", "stripped_peptide", "decoy"]
+    assert peptide.var.columns.tolist() == [
+        "peptide",
+        "proteins",
+        "stripped_peptide",
+        "count_precursor",
+        "count_precursor_quantified",
+        "count_run",
+        "decoy",
+    ]
     assert peptide.var["decoy"].tolist() == [0, 0, 0, 1, 1]
 
 
@@ -594,7 +618,16 @@ def test_to_peptide_carries_the_pep_of_a_wide_precursor_without_decoys(wide_prec
     with caplog.at_level("WARNING", logger="msmu"):
         peptide = mm.pp.to_peptide(targets_only)["peptide"]
 
-    assert peptide.var.columns.tolist() == ["peptide", "proteins", "stripped_peptide", "PEP", "decoy"]
+    assert peptide.var.columns.tolist() == [
+        "peptide",
+        "proteins",
+        "stripped_peptide",
+        "count_precursor",
+        "count_precursor_quantified",
+        "count_run",
+        "PEP",
+        "decoy",
+    ]
     assert peptide.var["PEP"].tolist() == pytest.approx([0.01, 0.03, 0.04])
     assert "Decoy data not found. Skipping q-value calculation." in caplog.text
 
@@ -676,15 +709,28 @@ def test_rollups_run_without_pep_and_count_columns():
 
     mdata = mm.pp.to_peptide(MuData({"psm": psm}))
     peptide = mdata["peptide"]
-    assert peptide.var.columns.tolist() == ["peptide", "proteins", "stripped_peptide", "count_psm", "decoy"]
+    assert peptide.var.columns.tolist() == [
+        "peptide",
+        "proteins",
+        "stripped_peptide",
+        "count_psm",
+        "count_psm_quantified",
+        "decoy",
+    ]
     assert peptide.var["count_psm"].tolist() == [2, 1, 1, 1]
     np.testing.assert_array_equal(peptide.X, [[2.0, 5.0, 7.0, 9.0]])
 
-    del peptide.var["count_psm"]
+    peptide.var = peptide.var.drop(columns=["count_psm", "count_psm_quantified"])
     mdata = mm.pp.to_protein(mm.pp.infer_protein(mdata))
     protein = mdata["protein"]
     assert protein.var_names.tolist() == ["P1", "P2", "P3", "decoy_P9"]
-    assert protein.var.columns.tolist() == ["count_stripped_peptide", "decoy", "peptide_type"]
+    # The PSMs name no run, so the runs of a protein are not counted.
+    assert protein.var.columns.tolist() == [
+        "count_stripped_peptide",
+        "count_peptide_quantified",
+        "decoy",
+        "peptide_type",
+    ]
     assert protein.var["decoy"].tolist() == [0, 0, 0, 1]
     np.testing.assert_array_equal(protein.X, [[2.0, 5.0, 7.0, 9.0]])
 

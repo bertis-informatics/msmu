@@ -66,6 +66,33 @@ Median polish sets a sample's effect from the median residual of the peptides ob
 
 `median_polish` gives 22 in every sample, a fold change of 0; `robust` and `directlfq` give TET − SEN = 9, the difference pep1 shows. This is the pattern of a bait or of a protein enriched in one condition of an interactome. With some noise `median_polish` recovers part of the difference (about 2 here), never all of it.
 
+## Evidence counts
+
+Next to PEP and q-value, the rollups count the evidence behind each feature. Identification counts
+use every row left after [`filter`](../reference/pp/filter.md); the purity threshold and `top_n` mask
+only the quantification, so they change the quantification counts and not the identification
+counts.
+
+| Level | `.var` column | Counts |
+| --- | --- | --- |
+| peptide | `count_psm` | PSMs; only from a DDA or TMT `psm` modality |
+| peptide | `count_precursor` | precursors: distinct charges |
+| peptide | `count_run` | runs (raw files) identifying the peptide |
+| peptide | `count_psm_quantified` | PSMs with a value used for the quantification (DDA, TMT) |
+| peptide | `count_precursor_quantified` | precursors with a value used for the quantification (DIA, wide `precursor`) |
+| protein | `count_psm` | sum of the peptides' `count_psm` |
+| protein | `count_stripped_peptide` | distinct peptide sequences |
+| protein | `count_peptide_quantified` | peptides with a value used for the quantification (after `top_n` and `shared_peptide`) |
+| protein | `count_run` | runs identifying any of the protein's peptides, read from the `psm` (or `precursor`) modality |
+
+A row of a DIA `psm` modality is one run's precursor, not a spectrum, so DIA has no `count_psm`.
+
+The quantification counts are also written per sample, as a layer of the same shape as `.X`:
+`count_psm` (DDA, TMT) or `count_precursor` (DIA) at the peptide level and `count_peptide` at the
+protein level hold how many inputs had a value in that sample. A protein value resting on one
+peptide in a sample is `protein.layers["count_peptide"] == 1` there. Without quantification
+(`.X is None`) there are no quantification counts and no layers.
+
 ## Identification q-values and tied PEPs
 
 With `calculate_q=True` and decoys in `.var`, [`to_peptide()`](../reference/pp/to_peptide.md) and

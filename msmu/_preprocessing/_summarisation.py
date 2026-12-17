@@ -1179,6 +1179,85 @@ class Aggregator:
         return agg_quant_df.rename_axis(index=None)
 
 
+# Evidence counts a rollup writes besides the aggregated identifications. A row of the source counts
+# as a quantification input where it has an observed value after the purity and top_n masks.
+RUN_COLUMN: str = "filename"
+CHARGE_COLUMN: str = "charge"
+# Score layers that mark a cell of a wide `precursor` modality as an identification.
+IDENTIFICATION_SCORE_LAYERS: tuple[str, ...] = ("q_value", "PEP")
+
+
+def observed_quantification(quantification_df: "pd.DataFrame | SparseQuant") -> sp.csr_matrix:
+    """``(features, samples)`` 0/1 matrix of the cells holding an observed (non-``NaN``) value."""
+    if isinstance(quantification_df, SparseQuant):
+        stored = quantification_df.matrix.tocoo()
+        observed_entry = ~np.isnan(stored.data)
+        return sp.csr_matrix(
+            (
+                np.ones(int(observed_entry.sum()), dtype=np.int32),
+                (stored.col[observed_entry], stored.row[observed_entry]),
+            ),
+            shape=(stored.shape[1], stored.shape[0]),
+        )
+    return sp.csr_matrix(quantification_df.notna().to_numpy(), dtype=np.int32)
+
+
+def count_observed_features_by_group(
+    observed: sp.csr_matrix, group_keys: pd.Series, groups: pd.Index
+) -> np.ndarray:
+    """``(groups, samples)`` number of each group's features with an observed value in each sample."""
+    codes = groups.get_indexer(group_keys.to_numpy())
+    has_group = codes >= 0
+    membership = sp.csr_matrix(
+        (np.ones(int(has_group.sum()), dtype=np.int32), (codes[has_group], np.flatnonzero(has_group))),
+        shape=(len(groups), observed.shape[0]),
+    )
+    return np.asarray((membership @ observed).todense(), dtype=np.int32)
+
+
+def count_distinct_by_group(
+    table: pd.DataFrame, group_column: str, value_column: str, groups: pd.Index
+) -> pd.Series:
+    """Distinct values of ``value_column`` per group, missing values included as one; 0 for an absent group."""
+    counts = table.groupby(group_column, observed=True)[value_column].nunique(dropna=False)
+    return counts.reindex(groups, fill_value=0).astype(np.int64)
+
+
+def identified_runs(adata: ad.AnnData, is_wide: bool) -> pd.DataFrame | None:
+    """``peptide``/``run`` pairs of a source modality's identifications, or ``None`` without run information.
+
+    A long modality (``psm``) names the run of each row in ``filename``; its observations are samples,
+    which are TMT channels rather than runs, so without ``filename`` there is no run information. A
+    wide ``precursor`` modality has the runs as observations; a cell is an identification where
+    ``.X`` or a score layer holds a value.
+    """
+    if not is_wide:
+        if RUN_COLUMN not in adata.var.columns:
+            return None
+        return pd.DataFrame(
+            {"peptide": adata.var["peptide"].to_numpy(), "run": adata.var[RUN_COLUMN].astype(str).to_numpy()}
+        )
+    identified = np.zeros(adata.shape, dtype=bool)
+    sources = [adata.X] + [adata.layers[name] for name in IDENTIFICATION_SCORE_LAYERS if name in adata.layers]
+    sources = [source for source in sources if source is not None]
+    if not sources:
+        return None
+    for source in sources:
+        if is_sparse(source):
+            stored = sp.coo_matrix(source)
+            observed_entry = ~np.isnan(stored.data)
+            identified[stored.row[observed_entry], stored.col[observed_entry]] = True
+        else:
+            identified |= ~np.isnan(np.asarray(source, dtype=float))
+    run_positions, feature_positions = np.nonzero(identified)
+    return pd.DataFrame(
+        {
+            "peptide": adata.var["peptide"].to_numpy()[feature_positions],
+            "run": adata.obs_names.to_numpy()[run_positions],
+        }
+    )
+
+
 class SummarisationPrep:
     """
     Preparation steps for summarization.
