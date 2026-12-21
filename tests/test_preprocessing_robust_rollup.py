@@ -222,3 +222,19 @@ def test_a_block_held_by_single_cells_keeps_a_real_scale():
     # features, 3.23) 4.73 above. Following one feature alone would sit on either end.
     difference = estimates[1] - estimates[0]
     assert 3.0 < difference < 4.5
+
+
+def test_dense_and_sparse_least_squares_give_the_same_fit(monkeypatch):
+    """Small blocks hold their weights densely, large ones sparsely; the arithmetic is the same."""
+    import msmu._preprocessing._summarisation as summarisation
+
+    random_generator = np.random.default_rng(7)
+    matrix = random_generator.normal(20.0, 2.0, size=(12, 8))
+    matrix[random_generator.random(matrix.shape) < 0.35] = np.nan
+    dense_fit = summarisation._huber_rollup(matrix)
+
+    monkeypatch.setattr(summarisation, "MAX_DENSE_CROSS_CELL_COUNT", 0)
+    sparse_fit = summarisation._huber_rollup(matrix)
+
+    np.testing.assert_allclose(dense_fit, sparse_fit, rtol=0, atol=1e-9, equal_nan=True)
+    assert np.isfinite(dense_fit).any()
