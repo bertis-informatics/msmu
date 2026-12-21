@@ -89,9 +89,12 @@ from git tags via setuptools-scm.
   **Breaking**: a call without `agg_method` gives different values on label-free log2 data, leaves
   a sample no feature links to the others `NaN`, and is slower; pass `agg_method="median"`
   (`"median_polish"` for `to_ptm`) to keep the earlier result.
-- **`agg_method="robust"` is about four times faster.** Its least-squares step works on dense
-  arrays for ordinary block sizes, and the comparability check skips the graph search when one
-  feature spans the samples. Results are unchanged (to 1e-9).
+- **`agg_method="robust"` is several times faster.** Its least-squares step works on dense
+  arrays for ordinary block sizes, the comparability check skips the graph search when one
+  feature spans the samples, and groups of similar size are padded to a common shape and fitted
+  together instead of one at a time. Results are unchanged (to 1e-7). On a DIA experiment of 9 runs
+  and 139,205 peptides, `to_peptide` went from 68 s to 10 s and `to_protein` from 46 s to 6 s
+  (`median`: 5.4 s and 4.5 s).
 - **Arguments after the data are keyword-only.** Every public `pp`, `tl`, `io`, `pl` and `utils`
   function takes its data positionally (`mdata`, the `modality`, a second object or file such as
   `global_mdata`, `quant_data`, `mzml_paths` or `filename`) and everything else by name:
