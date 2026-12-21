@@ -23,8 +23,8 @@ This unique marriage between flexible processing pipeline and `MuData` empowers 
 - **`MuData`/`AnnData`-compatible** object structure for organizing multi-level MS data
 - **SDRF-native sample metadata**: attach a validated SDRF as the immutable source of truth and project it onto samples
 - **Command provenance**: supported processing calls record arguments, execution times, environment versions, lineage, and optional content hashes in the container; console output and dimension summaries are not stored
-- **Protein inference**: infer protein groups from peptide evidence using parsimony rule
-- **Hierarchical summarization**: PSM/precursor → peptide → protein/PTM rollup (median, mean, sum, median polish, and DirectLFQ)
+- **Protein inference**: infer protein groups from peptide evidence by parsimony, or take the search engine's own groups (`method="engine"`)
+- **Hierarchical summarization**: PSM/precursor → peptide → protein/PTM rollup: robust summarization (Sticker et al., 2020) by default for label-free data, and median, mean, sum, median polish and DirectLFQ
 - **Normalization**: median centering, quantile normalization, etc.
 - **Batch correction** for discrete and continuous variations
 - **Built-in QC**: identification count, peptide length, charge, missed cleavage, intensity distribution, etc.

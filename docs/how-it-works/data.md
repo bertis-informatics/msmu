@@ -27,9 +27,7 @@ As a general `AnnData` object, each individual modality contains `.X`, `.var`, `
 - `.X` is a matrix holding the **quantification** data. It is dense for peptide- and protein-level
   modalities, and sparse where features belong to one run or one plex (see
   [The quantification matrix](#the_quantification_matrix)). A modality of identifications only,
-  such as the `psm` of a label-free DDA read, has no quantification: its `.X` is `None` and its
-  identifications are in `.var`. `AnnData`'s `.to_df()` raises on it; read `.var`, or
-  [`mm.io.to_readable()`](../reference/io/to_readable.md), which returns `.var` alone.
+  such as the `psm` of a label-free DDA read, has `.X` set to `None`.
 - `.var` is a `DataFrame` containing metadata of features for each level. As an example, `.var` in `psm` modality (for PSMs or precursors) contains information describing scan number, filename, PEP (`pep`), q-value, etc., with `filename.scan` as index.
 - `.varm` is a dictionary-like structure to store additional per-feature matrices, such as boolean masks for filtering features.
 - `.obs` is a `DataFrame` containing metadata of samples, such as sample name, condition, replicate number, etc., with `filename` or `channel` as index.
@@ -66,7 +64,7 @@ Although different search tools return result files with heterogenous formats, t
 
 | Reader | Input | Options / quantification | Created modalities |
 | --- | --- | --- | --- |
-| [`read`](../reference/read.md) | Any long table a rule document describes: Sage `results.sage.tsv`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi `pmsm_results.tsv` (rules shipped with msmu); DIA-NN `report.parquet`, Spectronaut report, ... (APB's rules) | `software` names the writer; a PSM table is indexed by run and scan, a precursor table by run, peptide and charge; TMT channels in the table are read as such; `quantification_file` reads a separate quantity table (Sage `tmt.tsv`, `lfq.tsv`, FragPipe `combined_modified_peptide.tsv`) | `psm`; with a peptide quantity table also `peptide` |
+| [`read`](../reference/read.md) | Sage `results.sage.tsv`, DIA-NN `report.parquet`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi output, and any table an apb2 rule describes (Spectronaut, AlphaDIA, ...) | `software`; `quantification_file` for a separate quantity table (Sage `tmt.tsv`, `lfq.tsv`, FragPipe `combined_modified_peptide.tsv`) | `psm`; with a peptide quantity table also `peptide` |
 | [`read_h5mu`](../reference/read_h5mu.md) | Saved `.h5mu` file | None | Preserves saved modalities |
 
 Supply files, not output-directory placeholders. Identification-only LFQ imports do not
@@ -74,22 +72,7 @@ supply peptide intensities: add quantification with [`io.add_quant`](../referenc
 [FlashLFQ section of the DDA-LFQ tutorial](../tutorials/dda-lfq.ipynb#optional-quantification-with-flashlfq) before quantitative analysis.
 
 The engine-specific readers `read_sage`, `read_diann`, `read_maxquant`, `read_fragpipe` and
-`read_delpi` are deprecated and go in the next breaking release; each warns with its replacement.
-`read` gives the same result as each of them, with one difference: on a MaxQuant LFQ
-`evidence.txt` it keeps each PSM's `Intensity` in `psm` (sparse, one run per PSM) and leaves the
-peptide table to [`to_peptide`](../reference/pp/to_peptide.md), where `read_maxquant(label="label_free")`
-sums the intensities per peptide and run into a `peptide` modality itself.
-
-| Deprecated call | `read` |
-| --- | --- |
-| `read_sage(f, label="tmt", quantification_file=q)` | `read(f, software="sage", quantification_file=q)` |
-| `read_sage(f, label="label_free", quantification_file=q)` | `read(f, software="sage", quantification_file=q)`; omit `q` for identification only |
-| `read_diann(f)` | `read(f, software="diann")` |
-| `read_maxquant(f, label="tmt", acquisition="dda")` | `read(f, software="maxquant")` |
-| `read_maxquant(f, label="label_free", acquisition="dda")` | `read(f, software="maxquant")`, then `to_peptide` for the peptide table |
-| `read_fragpipe(f, label="tmt", acquisition="dda")` | `read(f, software="fragpipe")` |
-| `read_fragpipe(f, label="label_free", acquisition="dda", quantification_file=q)` | `read(f, software="fragpipe", quantification_file=q)` |
-| `read_delpi(f)` | `read(f, software="delpi")`, which also reads DelPi's current output |
+`read_delpi` are deprecated; each warns with the `read` call that replaces it.
 
 - Inputs
     - `identification_file`: A file path to identification data
@@ -103,15 +86,14 @@ sums the intensities per peptide and run into a `peptide` modality itself.
     - always: `proteins`, `peptide`(modified), `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant`
     - when the engine provides them: `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `pep`, `score`, `q_value`
     - anything else the engine writes: ask for it with `extra_columns`
+- For DIA-NN, `q_value` is the run-specific `Q.Value`; see [DIA-NN reports](filter.md#dia-nn_reports)
+  for the experiment-wide q-values.
 - `proteins` holds parsed UniProt accessions in one canonical form across every reader,
   `[decoy_][Cont_]<accession>` (e.g., `P07339`, `Cont_P02769`, `decoy_P07339`), and `contaminant`
   flags whether any member of the group carried a contaminant marker. `decoy_` is set from the
   decoy column. See [Filter](filter.md#contaminants_and_decoys).
-- `engine_protein_group` is the protein group the engine itself assigned, when it reports one
-  next to the accessions: DIA-NN's `Protein.Group`, MaxQuant's `Leading razor protein`, FragPipe's
-  `Protein`. Its accessions are parsed like `proteins`; the string is otherwise the engine's own.
-  Sage and DelPi infer no proteins, so they have none. [`to_peptide`](../reference/pp/to_peptide.md)
-  carries it; [`infer_protein`](../reference/pp/infer_protein.md) writes msmu's own `protein_group`.
+- `engine_protein_group` is the protein group the engine assigned (DIA-NN `Protein.Group`, MaxQuant
+  `Leading razor protein`, FragPipe `Protein`), used by `infer_protein(method="engine")`.
 - Decoy features stay in `.var`, marked by `decoy == 1`; `.uns["decoy"]` in older files is no
   longer read.
 - Quantification data for **LFQ (DDA)** is stored in `peptide` modality.
@@ -151,7 +133,6 @@ fixes both the shape of the matrix and how `msmu` stores it.
 | DDA, TMT — single plex | `psm` | channel | `filename.scan` | complete | dense |
 | DDA, TMT — multi-plex | `psm` | `channel_set` | `filename.scan` | block diagonal | sparse |
 | DIA — precursor level | `psm` | run | `run.precursor` | one cell per feature | sparse |
-| DIA — precursor level, wide ([external file](#wide_precursor_input)) | `precursor` | run | precursor | complete | dense |
 
 ![](../assets/quant_matrix_forms.svg){ width="100%" }
 
@@ -186,7 +167,7 @@ cells are all measurable — and peptide- and protein-level modalities are dense
 
 ```python
 mdata = mm.read("path/to/report.parquet", software="diann")
-mdata["psm"].X          # <6x5038 sparse matrix ...>, 5,037 stored cells (16.7%)
+mdata["psm"].X          # <6x5069 sparse matrix ...>, 5,068 stored cells (16.7%)
 
 mdata = mm.pp.to_peptide(mdata)
 mdata["peptide"].X      # dense ndarray
@@ -204,48 +185,6 @@ mdata["psm"].to_df()                       # absent cells -> 0  (do not use on a
 [`to_readable()`](../reference/io/to_readable.md) returns `.var` and the quantification side by side; narrow it with the optional
 `include` / `exclude` (feature columns to keep or drop) and `quantification=False` (annotations
 only).
-
-## Wide precursor input
-
-!!! warning "Experimental"
-    No tool writes this layout yet, and it may change.
-
-The readers lay DIA precursors out long (`psm`, one feature per run and precursor). A file written
-by another tool can bring them wide instead, as a `precursor` modality with runs as samples and
-precursors as features, loaded with [`read_h5mu`](../reference/read_h5mu.md). Per-run values sit
-in matrices and `.var` keeps what the runs share:
-
-| Part | Content |
-| --- | --- |
-| Modality name | `precursor`, in a `MuData` without a `psm` modality |
-| `.obs` / `.var` | runs / precursors (targets and decoys) |
-| `.X` | quantification; dense, `NaN` (not `0`) where the precursor has no value in the run |
-| `.var` columns | `proteins`, `peptide`, `stripped_peptide`, `decoy`, and any other value shared by the runs |
-| `.layers["q_value"]`, `.layers["pep"]` | identification scores per cell; dense, `NaN` where there is no identification |
-
-The workflow differs from the long one in two places:
-
-- **A score filter is a cell filter.** [`filter`](../reference/pp/filter.md) with `on="layers"`
-  empties failing cells and removes the precursors left without one; see
-  [Filter](filter.md#filtering_cells).
-- **[`to_peptide`](../reference/pp/to_peptide.md) summarizes `precursor` when there is no `psm`.**
-  The peptide `pep` is the best value of the `pep` layer over the peptide's precursors and runs,
-  and q-values follow when decoys are present. A precursor is not a PSM, so `count_psm` is not
-  produced; the precursors and runs are counted as from a DIA `psm` modality.
-
-```python
-mdata = mm.read_h5mu("path/to/wide_precursor.h5mu")
-mdata = mm.pp.filter(
-    mdata, modality="precursor", on="layers", column="q_value", keep="lt", value=0.01
-)
-mdata = mm.pp.log2_transform(mdata, modality="precursor")
-mdata = mm.pp.to_peptide(mdata)
-mdata = mm.pp.infer_protein(mdata)
-mdata = mm.pp.to_protein(mdata)
-```
-
-Decoy accessions in `proteins` must differ from the targets' (e.g., `decoy_`-prefixed);
-[`infer_protein`](../reference/pp/infer_protein.md) refuses a decoy group named like a target group.
 
 ## Returned objects and in-place changes
 

@@ -8,315 +8,97 @@ from git tags via setuptools-scm.
 
 ### Added
 
-- **`agg_method="robust"` for `to_peptide`, `to_protein` and `to_ptm`.** A Huber M-estimation of the additive
-  peptide + sample model (IRLS, tuning constant 1.345, MAD scale, as `MASS::rlm`; the robust
-  summarization of Sticker et al. 2020 and `MsCoreUtils::robustSummary`). Unlike `median_polish`,
-  peptides seen in one condition only cannot outvote the peptides that link the conditions, so a bait
-  or a protein enriched in one group keeps its fold change (an interactome bait: +8.5 log2 where
-  `median_polish` gave +0.7). Samples not linked to the rest are `NaN` by the same rules as
-  `median_polish`; otherwise it matches `robustSummary`, including its level (the mean peptide effect).
-- **`mm.pp.to_peptide` accepts the matrix rollups `median_polish`, `directlfq` and `robust`.** They fit a
-  response factor per feature, so a peptide's value no longer jumps where a brighter charge state
-  or PSM is observed in some samples only. The features are built for the call: label-free PSMs are
-  combined per peptide and charge into precursors across runs; TMT PSMs are rolled up within each
-  plex (align plexes afterwards, e.g. with `correct_batch_effect`); a wide `precursor` modality
-  uses its precursors. A sparse PSM matrix is densified one peptide block at a time. `n_jobs`
-  spreads the work over processes.
-- **`to_protein` adds `.var["residual"]`.** The median absolute residual of a protein's
-  peptides around its rolled-up profile, each peptide's own level removed, in the units of `.X`:
-  how far the peptides disagree on the change between samples. Defined the same way for every
-  `agg_method` (not added for `sum` or without quantification), and 0 where there is nothing to
-  measure (a single peptide), so it is read together with `count_peptide_quantified`.
-- **Rollups count their evidence in `.var` and per sample in layers.** `to_peptide` adds
-  `count_precursor` (distinct charges), `count_run` and the rows used for the quantification after
-  the purity and `top_n` masks (`count_psm_quantified`, or `count_precursor_quantified` for DIA and
-  a wide `precursor` modality), with the same count per sample in the layer `count_psm` or
-  `count_precursor`. `to_protein` adds `count_peptide_quantified` (after `top_n` and
-  `shared_peptide`), the layer `count_peptide` and `count_run`, the runs identifying any of its
-  peptides in the `psm` (or `precursor`) modality. A protein value from a single peptide in a sample
-  is `layers["count_peptide"] == 1` there.
-- **`mm.read` reads any long search-result table a rule document describes.**
-  The column mapping comes from apb2's rule and apb-catalog's entries, or
-  from a rule msmu ships in the same schema (Sage `results.sage.tsv`, MaxQuant `evidence.txt`,
-  FragPipe `psm.tsv`, DelPi); msmu reads the file itself into `psm`, a PSM table indexed by run
-  and scan, a precursor table by run, peptide and charge, with the same `.var` columns whatever
-  the software and `extra_columns` for the rest. `quantification_file` reads a quantity the engine
-  writes separately (Sage `tmt.tsv` into the `psm` channels, Sage `lfq.tsv` and FragPipe
-  `combined_modified_peptide.tsv` into a `peptide` modality); TMT channels inside the table are
-  read without it. The result equals the engine-specific readers' on DIA-NN reports, Sage TMT and
-  LFQ results, MaxQuant TMT `evidence.txt`, FragPipe `psm.tsv` and DelPi tables; a MaxQuant LFQ
-  `evidence.txt` keeps each PSM's `Intensity` in `psm`, where `read_maxquant` sums it per peptide
-  and run into a `peptide` modality. The `software` names, the rule
-  documents msmu ships and their `version` values are stable from this release; a later change
-  comes as an alias, so a recorded history replays as it was read.
-- **Readers carry the engine's own protein group as `engine_protein_group`** when the engine
-  reports one next to the accessions (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`,
-  FragPipe `Protein`; a rule document's `protein_assignment` column), parsed like `proteins`.
-  `to_peptide` carries it to the peptide modality.
-- **`mm.pp.infer_protein(method="engine")` uses the engine's protein groups.**
-  `engine_protein_group` becomes `protein_group` with no accession removed and no groups merged,
-  the route for a DIA-NN report without decoys. A group is written as parsimony writes one, its
-  members joined by `,` (DIA-NN's `P1;P2` becomes `P1,P2`), so `;` means "several groups" whichever
-  method made them. `protein_map` lists an accession with its protein
-  groups; a group the engine wrote for shared peptides (`P1;P2` beside `P1`) stays in
-  `peptide_map`, so `adjust_ptm_by_protein` divides a site by a protein group whether those
-  peptides were kept or discarded. The default, `method="parsimony"`, is unchanged.
-- **`mm.pp.to_protein(shared_peptide="keep")` rolls up every protein group.** The shared peptides
-  become rows of their own, named by their group string; the default, `"discard"`, rolls up the
-  unique peptides as before. The protein `.var` now carries `peptide_type` either way, so a kept
-  result is reduced to the unique rows with `mm.pp.filter`.
-- **`mm.pp.filter` filters in one call.** It evaluates one condition on `.var`, `.obs`, a
-  `.varm` or `.obsm` table, or a layer (per cell, `on="layers"`) and removes what fails it;
-  `include_decoy=False` keeps the decoys. The provenance log records the condition.
-- **A wide `precursor` modality is summarized like `psm` (experimental).** `to_peptide` accepts a
-  `precursor` modality from an external file, with identification scores per cell in the
-  `q_value` and `PEP` layers, when there is no `psm`.
-- **QC plots can show the decoys.** `plot_id`, `plot_intensity`, `plot_missingness` and `plot_var`
-  take `include_decoy=True` to draw them in grey next to the targets.
-- **`add_meta` can name the samples.** `set_index` replaces `.obs.index` with a column of the
-  table or of `.obs`, as in `apply_sdrf_to_obs`.
+- **`agg_method="robust"`** in `to_peptide`, `to_protein` and `to_ptm`: the robust summarization of
+  Sticker et al. (2020), the same method as `MsCoreUtils::robustSummary`. Peptides seen in one
+  condition only cannot outvote the peptides that link the conditions.
+- **`to_peptide` accepts the matrix rollups** `median_polish`, `directlfq` and `robust`, over
+  precursors (label-free) or PSMs within a plex (TMT).
+- **Evidence counts.** `to_peptide` adds `count_precursor`, `count_run` and
+  `count_psm_quantified` / `count_precursor_quantified`; `to_protein` adds
+  `count_peptide_quantified`, `count_run` and `residual`, the median absolute residual of the
+  peptides around the protein profile. The quantification counts are also layers.
+- **`mm.read` reads any long search-result table a rule document describes**: Sage, DIA-NN,
+  MaxQuant, FragPipe and DelPi with the rules msmu ships, and the engines apb2 packages rules for
+  (Spectronaut, AlphaDIA, ...). `extra_columns` carries other vendor columns.
+- **`engine_protein_group` and `infer_protein(method="engine")`**: the engine's own protein groups,
+  for reports without decoys.
+- **`to_protein(shared_peptide="keep")`** rolls up the shared peptides as rows of their own.
+- **`mm.pp.filter`** filters on `.var`, `.obs`, `.varm`, `.obsm` or a layer in one call.
+- **A wide `precursor` modality is summarized like `psm` (experimental).**
+- **QC plots take `include_decoy=True`.**
+- **`add_meta(set_index=...)`** names the samples from a column.
 
 ### Changed
 
-- **Rollups default to the robust summarization for label-free data.** `agg_method` of `to_peptide`,
-  `to_protein` and `to_ptm` now defaults to `None` and is chosen from the data: `"robust"` for
-  label-free log2 quantification of two or more samples; `"median"` where a matrix rollup does not
-  apply (values that look like linear intensities, a single sample), with the reason logged. TMT
-  keeps its defaults (`"median"`; `"median_polish"` in `to_ptm`) until the matrix rollups are checked
-  on TMT data. A median moves with the features observed in each sample: over 14 DIA experiments,
-  combining charge states by median shifted the protein profile by more than 1 log2 in 8.7% of the
-  protein groups having a peptide with several charge states, against 0.5% with a matrix rollup.
-  **Breaking**: a call without `agg_method` gives different values on label-free log2 data, leaves
-  a sample no feature links to the others `NaN`, and is slower; pass `agg_method="median"`
-  (`"median_polish"` for `to_ptm`) to keep the earlier result.
-- **`agg_method="robust"` is several times faster.** Its least-squares step works on dense
-  arrays for ordinary block sizes, the comparability check skips the graph search when one
-  feature spans the samples, and groups of similar size are padded to a common shape and fitted
-  together instead of one at a time. Results are unchanged (to 1e-7). On a DIA experiment of 9 runs
-  and 139,205 peptides, `to_peptide` went from 68 s to 10 s and `to_protein` from 46 s to 6 s
-  (`median`: 5.4 s and 4.5 s).
-- **The posterior error probability is `pep`.** Readers, `to_peptide`, `to_protein` and `to_ptm`
-  write the `.var` column `pep` (and a wide `precursor` modality's layer `pep`) where they wrote
-  `PEP`, so every column msmu writes is lower case. **Breaking** for code that reads
-  `var["PEP"]` or filters on `column="PEP"`. `read_h5mu` reads a file written earlier with `pep`
-  and warns, and a recorded `filter(column="PEP")` replays on `pep`. A vendor's own `PEP` column is
-  refused as an `extra_columns` entry, as msmu already writes it as `pep`.
-- **Arguments after the data are keyword-only.** Every public `pp`, `tl`, `io`, `pl` and `utils`
-  function takes its data positionally (`mdata`, the `modality`, a second object or file such as
-  `global_mdata`, `quant_data`, `mzml_paths` or `filename`) and everything else by name:
-  `mm.pp.normalise(mdata, "protein", method="median")`,
-  `mm.tl.run_de(mdata, "protein", category="condition", ctrl="A", expr="B")`. **Breaking** for
-  calls that passed the others by position, which raise `TypeError`; the order differed between
-  functions (`normalise(mdata, method, modality)` against `correct_batch_effect(mdata, modality,
-  method, ...)`), so a positional call was easy to get wrong. `normalise` now takes `modality`
-  second. `plot_var` requires `var_column`. Recorded histories replay unchanged.
-- **`correct_batch_effect` names its batch column `batch_key`.** It was `category`, the name
-  `run_de` uses for the condition column it compares, so the same name meant two different
-  columns. **Breaking**: `category=` raises `TypeError`; pass `batch_key=`. Histories recorded
-  with `category` replay, and `to_script` writes `batch_key`.
-- **msmu needs Python 3.13.** apb-catalog, now a required dependency, supports Python 3.13 and
-  later only, so on Python 3.12 an installer fell back to msmu 0.4.5 without saying why.
-- **Peptides, protein groups and PTM sites carry the `contaminant` flag.** A peptide is a
-  contaminant when one of its PSMs is; a protein group or site when an accession in its name is
-  (`Cont_`), as MaxQuant flags protein groups, so a target protein explaining a peptide it shares
-  with a contaminant is not flagged. Contaminants are then filtered at every level with `mm.pp.filter`. The new column
-  changes the output hash of those steps, so replay a history recorded earlier with `verify=False`.
-- **`tl.umap` gives the same embedding on every call.** `random_state` defaults to `0`, as for
-  `pca`, and with umap-learn 0.6 or later `compatibility_layout=True` keeps the layout of umap-learn
-  0.5, which a later umap-learn release would otherwise change. A UMAP recorded without a seed
-  could not be replayed.
-- **A DIA `psm` modality gives no `count_psm`.** Its rows are one run's precursor each, so the
-  former `count_psm` counted precursor-run pairs; `count_precursor` and `count_run` replace it, at
-  the peptide and protein level (`to_ptm` drops it with them).
-- **A read of identifications only leaves `.X` as `None`.** The `psm` of a label-free DDA read
-  (Sage `results.sage.tsv`, with or without `lfq.tsv`, and any read without a quantification) held
-  a run x PSM matrix of NaN; it now has no `.X`, msmu's "no quantification" contract, and the same
-  `.obs` (runs, or the samples of the peptide quantification). The identifications are in `.var`,
-  and `to_peptide`, `to_protein`, `plot_id`, `plot_var` and `mm.io.to_readable` work on them as
-  before (`to_readable` returns `.var` alone). **Breaking:** `AnnData`'s own
-  `mdata["psm"].to_df()` raises `ValueError: X is None` on such a modality instead of returning an
-  all-NaN frame; read `mdata["psm"].var` for the identifications. A layer filter
-  (`mm.pp.filter(..., on="layers")`) on a modality without `.X` filters its variables.
-- **Rollups are faster and `top_n` no longer densifies a sparse PSM matrix.** The PEP of a
-  group is taken with pandas' own minimum instead of a Python call per group (`to_peptide` on
-  300k TMT PSMs: 12 s to 4.5 s). `top_n` scores features from the stored values of a sparse
-  matrix (peak memory 5.1 GB to 0.47 GB on the same data). `to_protein` and `to_ptm` take
-  `n_jobs`, which spreads `median_polish` and `directlfq` over worker processes (6000 groups:
-  18 s to 6 s with 4 workers); the result does not depend on it.
-- **`top_n` ranks after the purity filter and breaks ties.** A PSM masked by `purity_threshold`
-  can no longer take a `top_n` place. Tied scores go to the lower `PEP`, then to the feature
-  listed first, so a group keeps exactly `n` features; a tie used to rank both features half a
-  place lower, and `top_n=1` could keep none.
-- **DIA-NN's `q_value` is its run-specific `Q.Value`.** `read` and `read_diann` took the
-  experiment-wide `Lib.Q.Value` when it held a non-zero value (taken as match-between-runs) and
-  `Global.Q.Value` otherwise, though each row is one run's precursor. `q_value` is now that run's
-  `Q.Value` whatever the search settings; `Global.Q.Value`, `Global.PG.Q.Value` and the `Lib.*`
-  q-values are not read unless named in `extra_columns`. DIA-NN recommends filtering on `Q.Value`,
-  `Global.Q.Value` and `Global.PG.Q.Value`, so carry the global ones to filter on them as well.
-  `to_peptide` and `to_protein` calculate their q-values from `PEP` and are unchanged. Through
-  `read`, a long table's run-specific q-value now comes before an experiment-wide or library one
-  for every engine: Spectronaut 21 reads `EG.Qvalue` rather than `EG.LibraryQvalue`.
-- **apb-catalog is a dependency.** `read` reads DIA-NN, Spectronaut and the other
-  engines apb2 packages rules for without an extra; the `msmu[apb]` extra is gone.
-- **Every reader writes the same `.var` columns in the same order.** `proteins`, `peptide`,
-  `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant` always, then
-  `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,
-  `score`, `q_value` when the engine provides them; any other vendor column comes with the new
-  `extra_columns` argument of
-  every `read_*` (Sage's `semi_enzymatic` is one). `read_maxquant` now writes `score` and flags a
-  contaminant from the accession markers too, as the other readers do.
-- **The raw search table is no longer kept in `.varm["search_result"]`,** and `drop_search_result`
-  is gone from `read_sage`, `read_diann`, `read_maxquant` and `read_delpi`. Objects and files are
-  smaller; the vendor columns you need come through `extra_columns`.
-- **`mm.pp.add_filter` and `mm.pp.apply_filter` are deprecated.** Both emit a
-  `DeprecationWarning` and otherwise behave as before; use `mm.pp.filter`.
-- **`mm.utils.reindex_obs` is deprecated.** It emits a `DeprecationWarning`; use `set_index` of
-  `add_meta` or `apply_sdrf_to_obs`.
-- **`apply_sdrf_to_obs(set_index=...)` always stores the sample names as strings.** It raises an
-  error when the modalities would name the samples differently.
-- **`peptide_type` is decided by one rule for every protein group.** A peptide is `shared` when
-  another group's members are a strict subset of its group's, `unique` otherwise. On parsimony's
-  own output this is the former `;` test, so nothing changes there; it also classifies an engine's
-  groups (a DIA-NN row beside the smaller row that explains it is `shared`). The protein `.var`
-  gains `peptide_type`, so a history recorded with an earlier version fails its output-hash check
-  at `to_protein`; replay it with `verify=False`.
-- **`infer_protein`'s `modality`, `protein_colname` and `peptide_colname` arguments are
-  deprecated.** The peptide modality and its `stripped_peptide` and `proteins` columns are fixed;
-  passing them emits a `DeprecationWarning` and otherwise behaves as before.
-- **Decoys are `.var` rows next to the targets.** Readers keep them in `.var` (`decoy == 1`)
-  instead of `.uns["decoy"]`, so filters and rollups treat them like targets. `.uns["decoy"]` in
-  older files is no longer read.
-- **Decoy accessions take the `decoy_` prefix, set from the decoy column.** The prefix used to be
-  `rev_`, taken from the search engine's tag, so DIA-NN decoys had none.
-- **Analyses of the quantification leave out decoys.** `pca`, `umap`, `corr`, `run_de`, `to_ptm`
-  and the plots skip decoy features, and `adjust_ptm_by_protein` never divides by a decoy
-  protein. `normalise` and `correct_batch_effect` compute from the targets and leave decoy
-  values unchanged.
-- **Rollups skip the identification columns their input lacks.** `to_peptide`, `to_protein` and
-  `to_ptm` summarize without a missing `PEP` or `count_psm` instead of raising `KeyError`, and
-  skip the q-values with a warning.
-- **`read` numbers the feature index only when a run repeats a feature.** A table
-  without repeats, such as a DIA-NN report, skips the numbering's window functions; the result is
-  unchanged.
-- **Reading a block-diagonal quantity skips aligning features that already line up.** When the
-  feature table and the sparse quantity list the same features in the same order, as `read` builds
-  them, the reader takes both as they are instead of matching millions of names; the result is
-  unchanged.
-- **`read` and `read_diann` number the runs without sorting every row.** The sample order comes
-  from hashing the run names and sorting only the distinct ones, about 4 s faster on a
-  2.8-million-row DIA-NN report; the order is unchanged.
-- **`read` reads only the columns its rule looks at.** The rule is chosen from the table's header,
-  then the table is read with the columns the rule names, the TMT channels in it and the
-  `extra_columns` asked for, and no others: 12 of a DIA-NN report's 71. On a 2.8-million-row
-  report the peak memory falls from about 3.0 to 2.1 GiB (parquet) and from 4.1 to 2.7 GiB (TSV);
-  the result is unchanged.
-- **Copying a `MuData` no longer rebuilds its bookkeeping.** Processing calls copy the parts as
-  they are, and the calls that add or replace a modality rebuild it themselves. Large DIA
-  pipelines run much faster.
+- **Rollups default to `robust` for label-free data.** `agg_method=None` chooses `robust` for
+  label-free log2 data of two or more samples and `median` otherwise; TMT keeps `median`
+  (`median_polish` in `to_ptm`). **Breaking**: pass `agg_method="median"` for the earlier result.
+- **The posterior error probability is `pep`**, not `PEP`. **Breaking** for `var["PEP"]` and
+  `filter(column="PEP")`; `read_h5mu` renames it in older files and recorded histories replay.
+- **Arguments after the data are keyword-only.** **Breaking** for positional calls, which raise
+  `TypeError`; `normalise` takes `modality` second.
+- **`correct_batch_effect(category=...)` is `batch_key=`.** **Breaking**; recorded histories
+  replay.
+- **A read of identifications only leaves `.X` as `None`.** **Breaking** for `to_df()` on such a
+  modality; read `.var`.
+- **msmu needs Python 3.13.**
+- **apb-catalog is a required dependency**; the `msmu[apb]` extra is gone.
+- **Peptides, protein groups and PTM sites carry `contaminant`.**
+- **DIA-NN's `q_value` is the run-specific `Q.Value`**; `Global.Q.Value` and `Global.PG.Q.Value`
+  come with `extra_columns`.
+- **A DIA `psm` modality gives no `count_psm`**; `count_precursor` and `count_run` replace it.
+- **Every reader writes the same `.var` columns in the same order**, and the raw search table is
+  no longer kept in `.varm["search_result"]` (`drop_search_result` is gone).
+- **Decoys are `.var` rows next to the targets** (`decoy == 1`), with the `decoy_` accession
+  prefix; analyses of the quantification leave them out.
+- **`peptide_type` is decided by one rule for every protein group.**
+- **`top_n` ranks after the purity filter and breaks ties** by `pep`, then table order.
+- **`tl.umap` is reproducible**: `random_state=0` by default.
+- **`apply_sdrf_to_obs(set_index=...)` stores the sample names as strings.**
+- **Rollups skip the identification columns their input lacks** instead of raising `KeyError`.
+- **Rollups, `read` and `MuData` copies are faster and use less memory.**
+- Steps whose output changed (`to_peptide`, `to_protein`, `to_ptm` with the new columns) fail the
+  output-hash check of a history recorded earlier; replay it with `verify=False`.
 
 ### Deprecated
 
-- **The engine-specific readers `read_sage`, `read_diann`, `read_maxquant`, `read_fragpipe` and
-  `read_delpi`** warn and will be removed in the next breaking release; `read` reads
-  the same tables, and the warning names the call. `read_delpi` refuses DelPi's current output
-  (`ms2_quantity`) and points to `read(software="delpi")`.
+- **`read_sage`, `read_diann`, `read_maxquant`, `read_fragpipe` and `read_delpi`**; use `read`.
+- **`add_filter` and `apply_filter`**; use `filter`.
+- **`utils.reindex_obs`**; use `add_meta(set_index=...)`.
+- **`infer_protein`'s `modality`, `protein_colname` and `peptide_colname`.**
 
 ### Removed
 
-- **`mm.merge_mudata`,** deprecated since 0.4.0; use `mm.dt.concat`. A recorded history that
-  calls it still replays.
-- **`normalise`'s `batch_key`, `fraction_key` and `fraction` arguments;** use `group_obs` and
-  `group_var` (`group_var="filename"` for `fraction=True`). A recorded history that passes them
-  replays with the current names.
-- **`run_de`'s `_force_resample` argument,** a testing switch, and the notice that limma became
-  the default engine in 0.3.0.
-- **The `mm.dt` decoy-table paths.** `dt.assign(on="decoy")` and the `"<modality>.decoy"` path of
-  `dt.map`, `dt.replace` and `dt.drop` raise an error pointing to `<modality>.var`.
+- **`mm.merge_mudata`**; use `mm.dt.concat`.
+- **`normalise`'s `batch_key`, `fraction_key` and `fraction`**; use `group_obs` and `group_var`.
+- **`run_de`'s `_force_resample`.**
+- **The `mm.dt` decoy-table paths** (`.uns["decoy"]`).
 
 ### Fixed
 
-- **`write_csv` writes the feature names.** The first column holds `.var_names` (`protein_group`
-  for a `protein` modality, `<modality>_id` otherwise); a protein table had no column naming its
-  protein groups.
-- **`run_de(expr=None)` leaves out samples without a group.** A sample whose `category` is missing
-  was counted among "all other groups".
-- **`to_ptm(top_n=...)` ranks the peptidoforms of each site.** It failed with `KeyError: 'ptm_site'`.
-- **`mm.read` reads AlphaDIA's retention time in minutes with apb-catalog 0.1.8 and later.**
-  apb-catalog 0.1.8 dropped the `qualifier.unit` column that said AlphaDIA 1.12/2.x write seconds,
-  so `rt` came out in seconds. Where the catalog records no unit, msmu's own copy of the units
-  (taken from apb-catalog 0.1.7) stands in; apb-catalog 0.1.6 and 0.1.7 are read as before.
-- **`to_peptide`, `to_protein` and `to_ptm` summarise a modality without quantification.** A
-  `.X` of `None` (a PSM table of identifications only) failed in `AnnData.to_df()`; the rollups now
-  aggregate the identifications (PEP, q-value, counts) and leave `.X` as `None`. `top_n` says that
-  it needs a quantification to rank by.
-- **Steps that need intensities refuse a modality without quantification.** `log2_transform`,
-  `normalize`, `scale_data`, `correct_batch_effect`, `calculate_missingness`, `collapse_obs` and
-  the tools and plots that read `.X` raise a `ValueError` saying `.X is None`, instead of an
-  `AttributeError` or "Must pass 2-d input". `log2_transform` no longer replaces a `None` `.X`
-  with a matrix of NaN.
-- **`plot_id` and `plot_var` count identifications without quantification.** A modality whose
-  `.X` is `None` is counted from its annotation, as one with no observed value already was.
-- **`agg_method="sum"` leaves a group with no observed value `NaN`.** It reported 0, which a log2
-  transform turned into `-inf` and which otherwise read as a measured intensity. This changes the
-  result of `sum` rollups wherever a group is missing in a sample.
-- **`to_peptide` keeps the absent cells of an existing sparse peptide quantification missing**
-  instead of reading them as 0.
-- **`to_peptide` and `to_ptm` raise a `ValueError` / `KeyError` that names the problem** for an
-  empty `.var` or a missing `protein_info`, instead of a bare `RuntimeError`.
-- **`read_maxquant(label="tmt")` reads 0-based reporter columns.** MaxQuant before 1.6.3.3 numbers
-  `Reporter intensity corrected` from 0; every channel was shifted by one label and the last kept
-  its column name. The columns are named in the order of their number, as the rule document reads
-  them.
-- **`read_fragpipe` reads FragPipe's `Observed Mass` column.** It looked for `observed mass`, which
-  no `psm.tsv` has, and refused every real file.
-- **`read_diann` reads an empty `Protein.Ids` cell and names a run read from two files.** The empty
-  cell raised from the accession parser; the repeated run raised a pandas indexing error and now a
-  `ValueError` with the run and the files.
-- **`read(software="delpi")` reads the current DelPi output.** The quantity comes
-  from `ms2_quantity`, the retention time from `observed_rt`, the engine's protein group from
-  `protein_group`, and the peptide is written without DelPi's cleavage markers (`_`, `<`, `.`,
-  `>`; `to_ptm` could not parse a `<`); the earlier output (`ms2_area`) is read as before. A
-  table with neither quantity column is refused, naming them.
-- **A rule whose quantity column the table lacks says so.** `read` left the
-  quantity empty and said nothing; it now warns with the column name.
-- **A history that starts with `read` replays.** `replay` refused it as not
-  starting with a file reader.
-- **`read` records the acquisition of a DIA-NN 1.8/1.9 report.** The rule
-  document leaves it `unknown`, so `uns["acquisition"]` was `None` where `read_diann` writes
-  `dia`; the catalog's category now decides.
-- **`read` and `read_diann` read the charge as an integer.** DIA-NN's parquet stores
-  `Precursor.Charge` as a float, so `charge` came out `2.0, 3.0` from it and as integers from
-  every other table.
-- **`apply_sdrf_to_obs(set_index=...)` keeps the other `mdata.obs` columns.** Columns attached
-  earlier, for example by `add_meta`, became missing in `mdata.obs` after the rename.
-- **`compute_precursor_isolation_purity` keeps every mzML file name.** The extension was removed
-  with `str.strip`, which also cut leading or trailing `m`, `z`, `M` and `L` letters, so files
-  such as `MSK_run01.mzML` got no purity at all.
-- **`select_repr_protein` handles decoy protein groups.** A decoy group is ranked on the
-  accessions it was made from and keeps the `decoy_` prefix; a protein missing from the attached
-  FASTA raises an error that names it.
-- **`map_fasta` keeps the member order.** Values within a group follow the group's members
-  instead of string-hash order, which changed between runs.
-- **A `.varm` filter judges decoys on their own values.** It used to remove every decoy, so the
-  next rollup calculated q-values without any.
-- **A multi-file DIA-NN read keeps the rows of a file without a `Decoy` column.** They are read
-  as targets instead of being dropped.
-- **DIA-NN decoys no longer change the target protein groups.** They carried their target's
-  accession, so `infer_protein` split proteins out of target groups.
-- **Replacing a modality leaves the other modalities as they are.** When modalities share a
-  feature name, filtering or rebuilding one modality could remove or reorder that feature in
-  another.
-- **A replaced peptide modality keeps the sample annotations.** `to_peptide` on DDA LFQ data
-  dropped the `.obs` columns attached by `apply_sdrf_to_obs` or `add_meta`. Histories recorded
-  on such data get a different peptide hash from `to_peptide` on.
-- **Workflows resumed from a checkpoint replay with verification.** `to_peptide`, `to_protein`
-  and `to_ptm` return a finished `MuData`, so writing or copying it before the next call no
-  longer breaks `pv.replay(verify=True)`.
-
-The `msmu-v2` hashing policy is unchanged, but the recorded output hashes of `to_peptide`,
-`to_protein` and `to_ptm` now describe the finished object, so replaying a history recorded with
-an earlier version fails its output-hash check at those steps. Use the recorded original
-environment or regenerate the reference with the current version.
+- `write_csv` writes the feature names.
+- `run_de(expr=None)` leaves out samples without a group.
+- `to_ptm(top_n=...)` no longer fails with `KeyError: 'ptm_site'`.
+- AlphaDIA's retention time is read in minutes with apb-catalog 0.1.8 and later.
+- Rollups summarise a modality without quantification; steps that need intensities refuse it with
+  a clear error; `plot_id` and `plot_var` count its identifications.
+- `agg_method="sum"` leaves a group with no observed value `NaN`, not 0.
+- `to_peptide` keeps absent cells of a sparse peptide quantification missing.
+- `to_peptide` and `to_ptm` raise errors that name the problem.
+- `read_maxquant` reads 0-based reporter columns; `read_fragpipe` reads `Observed Mass`;
+  `read_diann` reads an empty `Protein.Ids` and names a run read from two files.
+- `read(software="delpi")` reads the current DelPi output.
+- `read` warns when a rule's quantity column is missing, records the acquisition of DIA-NN
+  1.8/1.9 reports, and reads the charge as an integer; a history starting with `read` replays.
+- `apply_sdrf_to_obs(set_index=...)` keeps the other `.obs` columns.
+- `compute_precursor_isolation_purity` keeps every mzML file name.
+- `select_repr_protein` handles decoy protein groups; `map_fasta` keeps the member order.
+- A `.varm` filter judges decoys on their own values.
+- A multi-file DIA-NN read keeps the rows of a file without a `Decoy` column, and DIA-NN decoys no
+  longer change the target protein groups.
+- Replacing a modality leaves the others as they are, and a replaced peptide modality keeps the
+  sample annotations.
+- Workflows resumed from a checkpoint replay with verification.
 
 ## [0.4.5] - 2026-10-28
 
