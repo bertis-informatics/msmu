@@ -160,7 +160,7 @@ class ColumnCuration:
     ``identification_level`` says what a row is: a PSM (``psm``, one row per run and scan) or a
     precursor (``precursor``, one row per run, peptidoform and charge). ``identification`` maps
     msmu's column names (``peptide``, ``stripped_peptide``, ``proteins``, ``charge``, and the
-    optional ``PEP``, ``rt``, ``scan_num``, ``missed_cleavages``, ``score``, ``expmass``,
+    optional ``pep``, ``rt``, ``scan_num``, ``missed_cleavages``, ``score``, ``expmass``,
     ``calcmass``; ``log10_PEP`` for a PEP the vendor writes as its log10) to raw vendor columns; a
     name the provider cannot map is absent, and the reader leaves that column out.
     ``feature_id_column`` is the raw column that identifies a feature within a run: a PSM's scan

@@ -115,3 +115,26 @@ def test_extra_columns_of_only_missing_values_write_to_h5mu(tmp_path, reader):
     reloaded = mm.read_h5mu(target)["psm"].var
     assert reloaded["Potential contaminant"].isna().all()
     assert reloaded["Flag"].tolist()[0] is True and pd.isna(reloaded["Flag"].tolist()[1])
+
+
+def test_read_h5mu_renames_the_pep_of_a_file_written_before_0_5(tmp_path, caplog):
+    import anndata as ad
+    import mudata as md
+    import numpy as np
+
+    psm = ad.AnnData(
+        X=np.ones((2, 2)),
+        obs=pd.DataFrame(index=["s1", "s2"]),
+        var=pd.DataFrame({"PEP": [0.01, 0.02], "q_value": [0.01, 0.01]}, index=["f1", "f2"]),
+    )
+    precursor = ad.AnnData(X=np.ones((2, 1)), obs=pd.DataFrame(index=["s1", "s2"]), var=pd.DataFrame(index=["p1"]))
+    precursor.layers["PEP"] = np.full((2, 1), 0.03)
+    path = tmp_path / "old.h5mu"
+    md.MuData({"psm": psm, "precursor": precursor}).write_h5mu(path)
+
+    with caplog.at_level("WARNING", logger="msmu"):
+        mdata = mm.read_h5mu(path)
+
+    assert mdata["psm"].var.columns.tolist() == ["pep", "q_value"]
+    assert "pep" in mdata["precursor"].layers and "PEP" not in mdata["precursor"].layers
+    assert "Renamed 'PEP' to 'pep' in psm, precursor" in caplog.text

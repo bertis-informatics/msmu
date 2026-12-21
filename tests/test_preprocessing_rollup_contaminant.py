@@ -15,7 +15,7 @@ def _psm_mdata() -> MuData:
             "stripped_peptide": ["PEPA", "PEPA", "PEPB", "PEPC", "PEPD", "DECA"],
             # PEPD is shared by P3 and a contaminant; parsimony gives it to P3, which stays a target protein.
             "proteins": ["P1", "P1", "Cont_P2", "P3", "P3;Cont_P2", "decoy_P9"],
-            "PEP": [0.01, 0.02, 0.03, 0.04, 0.05, 0.5],
+            "pep": [0.01, 0.02, 0.03, 0.04, 0.05, 0.5],
             "decoy": [0, 0, 0, 0, 0, 1],
             "contaminant": [0, 0, 1, 0, 1, 0],
         },

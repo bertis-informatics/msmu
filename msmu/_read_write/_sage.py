@@ -54,7 +54,7 @@ class SageReader(SearchResultReader):
                 "rt",
                 "missed_cleavages",
                 "contaminant",
-                "PEP",
+                "pep",
                 "score",
                 "q_value",
             ]
@@ -107,7 +107,7 @@ class SageReader(SearchResultReader):
             pl.col("rt"),
             pl.col("missed_cleavages"),
             (pl.col("label") == -1).fill_null(False).cast(pl.Int64).alias("decoy"),  # null label -> target (0)
-            (pl.lit(10.0) ** pl.col("posterior_error")).alias("PEP"),  # convert log10 PEP to PEP
+            (pl.lit(10.0) ** pl.col("posterior_error")).alias("pep"),  # convert log10 PEP to PEP
             pl.col("hyperscore"),
             pl.col("spectrum_q"),
         )

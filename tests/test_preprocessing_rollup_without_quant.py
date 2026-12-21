@@ -23,7 +23,7 @@ def _psm_var() -> pd.DataFrame:
             "peptide": ["PEPA", "PEPA", "PEPB", "DECA"],
             "stripped_peptide": ["PEPA", "PEPA", "PEPB", "DECA"],
             "proteins": ["P1", "P1", "P2", "decoy_P9"],
-            "PEP": [0.01, 0.02, 0.03, 0.5],
+            "pep": [0.01, 0.02, 0.03, 0.5],
             "decoy": [0, 0, 0, 1],
         },
         index=["f0", "f1", "f2", "f3"],
@@ -42,7 +42,7 @@ def test_to_peptide_summarises_identifications_when_x_is_none():
     assert peptide.X is None
     assert list(peptide.obs_names) == SAMPLES
     assert peptide.var.loc["PEPA", "count_psm"] == 2
-    assert peptide.var.loc["PEPA", "PEP"] == pytest.approx(0.01)
+    assert peptide.var.loc["PEPA", "pep"] == pytest.approx(0.01)
     assert "q_value" in peptide.var.columns
 
 

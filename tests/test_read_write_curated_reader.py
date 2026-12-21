@@ -214,7 +214,7 @@ def test_a_psm_table_is_indexed_by_run_and_scan_and_has_no_quantity():
 
     assert list(psm.var_names) == ["a.11", "a.12", "b.13"]
     assert psm.var["scan_num"].tolist() == [11, 12, 13]
-    assert np.allclose(psm.var["PEP"].to_numpy(), [0.01, 0.1, 1.0])
+    assert np.allclose(psm.var["pep"].to_numpy(), [0.01, 0.1, 1.0])
     assert list(psm.obs_names) == ["a", "b"]
     assert psm.X is None  # identifications only: msmu's "no quantification" contract
     assert psm.shape == (2, 3)
@@ -646,7 +646,7 @@ def test_apb_curation_resolves_diann_columns_by_meaning():
         "charge": "Precursor.Charge",
         "proteins": "Protein.Ids",
         "engine_protein_group": "Protein.Group",
-        "PEP": "PEP",
+        "pep": "PEP",
         "rt": "RT",
     }
     assert curation.q_value_candidates == ("Q.Value", "Global.Q.Value", "Lib.Q.Value")

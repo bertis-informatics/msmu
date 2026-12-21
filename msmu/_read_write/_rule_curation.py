@@ -526,7 +526,7 @@ def _identification_columns(
         (CATALOG_SET_CONFIDENCE, "pep", "layers"), (CATALOG_SET_CONFIDENCE, "pep", "var")
     )
     if posterior_error is not None:
-        identification["PEP"] = posterior_error
+        identification["pep"] = posterior_error
     else:
         log10_pep = resolver.msmu_named_raw(LOG10_PEP)
         if log10_pep is not None:
