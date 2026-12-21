@@ -238,3 +238,58 @@ def test_dense_and_sparse_least_squares_give_the_same_fit(monkeypatch):
 
     np.testing.assert_allclose(dense_fit, sparse_fit, rtol=0, atol=1e-9, equal_nan=True)
     assert np.isfinite(dense_fit).any()
+
+
+def _random_blocks(seed: int, number_of_blocks: int) -> list[np.ndarray]:
+    """Blocks of many shapes and missingness patterns, some with outliers or two unlinked sample sets."""
+    random_generator = np.random.default_rng(seed)
+    blocks = []
+    for _ in range(number_of_blocks):
+        number_of_features = int(random_generator.choice([1, 2, 2, 3, 4, 5, 8, 13, 30]))
+        number_of_samples = int(random_generator.choice([1, 2, 3, 6, 9]))
+        block = (
+            random_generator.normal(20.0, 2.0, (number_of_features, 1))
+            + random_generator.normal(0.0, 1.0, (1, number_of_samples))
+            + random_generator.normal(0.0, 0.3, (number_of_features, number_of_samples))
+        )
+        block[random_generator.random(block.shape) < random_generator.choice([0.0, 0.1, 0.3, 0.6, 0.9, 1.0])] = NAN
+        if random_generator.random() < 0.1:
+            block[random_generator.integers(number_of_features), random_generator.integers(number_of_samples)] += 8.0
+        if random_generator.random() < 0.1 and number_of_samples >= 6:
+            block[: number_of_features // 2, : number_of_samples // 2] = NAN
+            block[number_of_features // 2 :, number_of_samples // 2 :] = NAN
+        blocks.append(block)
+    return blocks
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_blocks_fitted_together_match_blocks_fitted_one_at_a_time(seed):
+    from msmu._preprocessing._summarisation import _huber_rollup_blocks
+
+    blocks = _random_blocks(seed, number_of_blocks=1500)
+
+    together = _huber_rollup_blocks(blocks)
+
+    assert len(together) == len(blocks)
+    for block, estimate in zip(blocks, together):
+        np.testing.assert_allclose(estimate, _huber_rollup(block), rtol=0, atol=1e-7, equal_nan=True)
+
+
+def test_blocks_too_large_to_stack_are_fitted_one_at_a_time(monkeypatch):
+    import msmu._preprocessing._summarisation as summarisation
+
+    blocks = _random_blocks(3, number_of_blocks=200)
+    expected = summarisation._huber_rollup_blocks(blocks)
+
+    monkeypatch.setattr(summarisation, "MAX_BATCHED_FEATURE_COUNT", 4)
+    monkeypatch.setattr(summarisation, "MAX_BATCHED_SYSTEM_CELL_COUNT", 50)
+    limited = summarisation._huber_rollup_blocks(blocks)
+
+    for estimate, reference in zip(limited, expected):
+        np.testing.assert_allclose(estimate, reference, rtol=0, atol=1e-7, equal_nan=True)
+
+
+def test_an_empty_list_of_blocks_gives_an_empty_list():
+    from msmu._preprocessing._summarisation import _huber_rollup_blocks
+
+    assert _huber_rollup_blocks([]) == []

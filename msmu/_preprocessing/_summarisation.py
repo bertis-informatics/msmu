@@ -608,6 +608,188 @@ def _huber_rollup(feature_by_sample_matrix: np.ndarray) -> np.ndarray:
     return sample_estimates
 
 
+# Blocks are stacked for the batched robust rollup after padding their features to a power of two,
+# so that a few array shapes cover every group; larger blocks are fitted one at a time.
+MAX_BATCHED_FEATURE_COUNT: int = 1024
+# Cells of the ``(blocks, samples, samples)`` systems held at once by the batched robust rollup.
+MAX_BATCHED_SYSTEM_CELL_COUNT: int = 4_000_000
+
+
+def _padded_feature_count(number_of_features: int) -> int:
+    """Smallest power of two (at least 2) that holds a block's features."""
+    padded = 2
+    while padded < number_of_features:
+        padded *= 2
+    return padded
+
+
+def _fit_additive_model_stack(
+    weights: np.ndarray, weighted_values: np.ndarray, linked_sample_mask: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """`_fit_additive_model` for a stack of blocks: ``(blocks, features, samples)`` arrays.
+
+    Unobserved cells have weight zero. Each block's reduced system is singular along the constant
+    vector over its linked samples and empty for its other samples; that direction is added back,
+    which makes the system regular and selects the minimum-norm solution `_fit_additive_model` takes.
+    """
+    feature_weight = weights.sum(axis=2)
+    sample_weight = weights.sum(axis=1)
+    feature_total = weighted_values.sum(axis=2)
+    sample_total = weighted_values.sum(axis=1)
+    inverse_feature_weight = np.divide(1.0, feature_weight, out=np.zeros_like(feature_weight), where=feature_weight > 0)
+
+    reduced_system = -np.einsum("bfs,bft->bst", weights * inverse_feature_weight[:, :, None], weights)
+    diagonal = np.arange(weights.shape[2])
+    reduced_system[:, diagonal, diagonal] += sample_weight
+    linked = linked_sample_mask.astype(float)
+    constant_direction_weight = sample_weight.sum(axis=1) / np.maximum(linked.sum(axis=1), 1.0) ** 2
+    reduced_system += linked[:, :, None] * linked[:, None, :] * constant_direction_weight[:, None, None]
+    reduced_system[:, diagonal, diagonal] += ~linked_sample_mask
+    reduced_rhs = sample_total - np.einsum("bfs,bf->bs", weights, feature_total * inverse_feature_weight)
+
+    sample_effects = np.linalg.solve(reduced_system, reduced_rhs[:, :, None])[:, :, 0]
+    feature_effects = (feature_total - np.einsum("bfs,bs->bf", weights, sample_effects)) * inverse_feature_weight
+    return feature_effects, sample_effects
+
+
+def _huber_fit_stack(values: np.ndarray) -> np.ndarray:
+    """`_huber_rollup` for a stack of blocks of one shape: ``(blocks, features, samples)``, NaN missing.
+
+    The same estimates as `_huber_rollup` block by block (rows of NaN are ignored, so blocks may be
+    padded), with the arithmetic done on the whole stack. Each block leaves the iteration when its own
+    stopping rule is met. A block in which one feature is observed in every linked sample -- the
+    usual case -- gets its comparable samples and its exactly fitted cells from array operations;
+    the other blocks get them from the graph routines of the one-block path.
+    """
+    number_of_blocks, number_of_features, number_of_samples = values.shape
+    observed = ~np.isnan(values)
+    observation_count = observed.sum(axis=2)
+    detected_sample_count = observed.any(axis=1).sum(axis=1)
+    required_observation_count = np.minimum(MIN_COMPARABLE_OBSERVATION_COUNT, detected_sample_count)[:, None]
+    comparable_feature = (observation_count >= required_observation_count) & (observation_count > 0)
+    linked = (observed & comparable_feature[:, :, None]).any(axis=1)
+    linked_count = linked.sum(axis=1)
+    # One feature observed in every linked sample makes them one comparable group.
+    spanned = ((observation_count == linked_count[:, None]) & comparable_feature).any(axis=1) & (linked_count > 0)
+
+    observed = observed & linked[:, None, :]
+    observation_count = observed.sum(axis=2)
+    # With a spanning feature, a cell is fitted exactly (a bridge of the observation graph) when it
+    # is its feature's only cell, or when no other feature observed in its sample has a second cell.
+    several_cells = observation_count >= 2
+    features_with_several_cells_in_sample = (observed & several_cells[:, :, None]).sum(axis=1)
+    exactly_fitted = observed & (~several_cells[:, :, None] | (features_with_several_cells_in_sample[:, None, :] == 1))
+    informative = observed & ~exactly_fitted
+
+    for block in np.nonzero(~spanned)[0]:
+        block_observed = ~np.isnan(values[block])
+        feature_rows = np.nonzero(block_observed.any(axis=1))[0]
+        observed[block] = False
+        informative[block] = False
+        linked[block] = False
+        if feature_rows.size == 0:
+            continue
+        block_observed = block_observed[feature_rows]
+        sample_mask = _comparable_sample_mask(block_observed[_comparable_feature_mask(block_observed)])
+        if not sample_mask.any():
+            continue
+        sample_columns = np.nonzero(sample_mask)[0]
+        block_observed = block_observed[:, sample_columns]
+        kept_rows = block_observed.any(axis=1)
+        feature_rows, block_observed = feature_rows[kept_rows], block_observed[kept_rows]
+        feature_index, sample_index = np.nonzero(block_observed)
+        fitted_exactly = _exactly_fitted_cell_mask(feature_index, sample_index, block_observed.shape)
+        linked[block] = sample_mask
+        observed[block, feature_rows[feature_index], sample_columns[sample_index]] = True
+        informative[block, feature_rows[feature_index], sample_columns[sample_index]] = ~fitted_exactly
+
+    estimates = np.full((number_of_blocks, number_of_samples), np.nan)
+    fitted_blocks = np.nonzero(linked.any(axis=1))[0]
+    if fitted_blocks.size == 0:
+        return estimates
+    observed, informative, linked = observed[fitted_blocks], informative[fitted_blocks], linked[fitted_blocks]
+    observed_values = np.where(observed, values[fitted_blocks], 0.0)
+
+    def residuals_of(feature_effects, sample_effects, cells, cell_values):
+        return np.where(cells, cell_values - feature_effects[:, :, None] - sample_effects[:, None, :], 0.0)
+
+    weights = observed.astype(float)
+    feature_effects, sample_effects = _fit_additive_model_stack(weights, observed_values, linked)
+    residuals = residuals_of(feature_effects, sample_effects, observed, observed_values)
+    iterating = np.ones(fitted_blocks.size, dtype=bool)
+    for _ in range(HUBER_MAX_ITERATIONS):
+        current = np.nonzero(iterating)[0]
+        if current.size == 0:
+            break
+        current_residuals = residuals[current]
+        current_informative = informative[current]
+        scale = np.zeros(current.size)
+        has_informative = current_informative.any(axis=(1, 2))
+        if has_informative.any():
+            informative_sizes = np.where(
+                current_informative[has_informative], np.abs(current_residuals[has_informative]), np.nan
+            )
+            scale[has_informative] = (
+                np.nanmedian(informative_sizes.reshape(informative_sizes.shape[0], -1), axis=1) / MAD_NORMAL_CONSISTENCY
+            )
+        continues = scale > 0.0
+        iterating[current[~continues]] = False
+        current, current_residuals, scale = current[continues], current_residuals[continues], scale[continues]
+        if current.size == 0:
+            break
+        standardized = np.abs(current_residuals) / scale[:, None, None]
+        weights = np.where(
+            observed[current],
+            np.minimum(1.0, HUBER_TUNING_CONSTANT / np.maximum(standardized, np.finfo(float).tiny)),
+            0.0,
+        )
+        current_values = observed_values[current]
+        current_feature_effects, current_sample_effects = _fit_additive_model_stack(
+            weights, weights * current_values, linked[current]
+        )
+        new_residuals = residuals_of(current_feature_effects, current_sample_effects, observed[current], current_values)
+        change = np.sqrt(
+            ((current_residuals - new_residuals) ** 2).sum(axis=(1, 2))
+            / np.maximum(1e-20, (current_residuals**2).sum(axis=(1, 2)))
+        )
+        feature_effects[current], sample_effects[current] = current_feature_effects, current_sample_effects
+        residuals[current] = new_residuals
+        iterating[current[change < HUBER_CONVERGENCE_TOLERANCE]] = False
+
+    has_observation = observed.any(axis=2)
+    mean_feature_effect = (feature_effects * has_observation).sum(axis=1) / has_observation.sum(axis=1)
+    estimates[fitted_blocks] = np.where(linked, sample_effects + mean_feature_effect[:, None], np.nan)
+    return estimates
+
+
+def _huber_rollup_blocks(blocks: list[np.ndarray]) -> list[np.ndarray]:
+    """`_huber_rollup` of every block, with the blocks of similar size fitted together.
+
+    Most of the cost of fitting thousands of small blocks one at a time is the per-call overhead, not
+    the arithmetic, so blocks are padded with empty features to a common shape and fitted as a stack.
+    """
+    estimates: list[np.ndarray | None] = [None] * len(blocks)
+    blocks_by_shape: dict[tuple[int, int], list[int]] = {}
+    for position, block in enumerate(blocks):
+        block = np.asarray(block, dtype=float)
+        if block.ndim != 2 or not 0 < block.shape[0] <= MAX_BATCHED_FEATURE_COUNT or block.shape[1] == 0:
+            estimates[position] = _huber_rollup(block)
+            continue
+        blocks_by_shape.setdefault((_padded_feature_count(block.shape[0]), block.shape[1]), []).append(position)
+
+    for (number_of_features, number_of_samples), positions in blocks_by_shape.items():
+        cells_per_block = number_of_samples * max(number_of_features, number_of_samples)
+        stack_size = max(1, MAX_BATCHED_SYSTEM_CELL_COUNT // cells_per_block)
+        for start in range(0, len(positions), stack_size):
+            stack_positions = positions[start : start + stack_size]
+            stack = np.full((len(stack_positions), number_of_features, number_of_samples), np.nan)
+            for row, position in enumerate(stack_positions):
+                stack[row, : blocks[position].shape[0]] = blocks[position]
+            for position, estimate in zip(stack_positions, _huber_fit_stack(stack)):
+                estimates[position] = estimate
+    return estimates
+
+
 # Rollups that consume a group's whole feature-by-sample submatrix rather than reducing each column
 # independently. Both fit an additive model and so require log-space input; keeping the mapping here
 # gives the aggregator and the callers that must warn about scale a single source of truth.
@@ -617,10 +799,17 @@ MATRIX_ROLLUP_FUNCTIONS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
     "robust": _huber_rollup,
 }
 MATRIX_ROLLUP_METHODS: tuple[str, ...] = tuple(MATRIX_ROLLUP_FUNCTIONS)
+# Rollups with a routine that takes all of the blocks at once and returns what the one-block function
+# would for each of them.
+MATRIX_ROLLUP_BLOCK_FUNCTIONS: dict[str, Callable[[list[np.ndarray]], list[np.ndarray]]] = {
+    "robust": _huber_rollup_blocks,
+}
 
 
 def _roll_up_blocks(method: str, blocks: list[np.ndarray]) -> list[np.ndarray]:
     """Apply one matrix rollup to several groups' blocks; a module-level function so workers can run it."""
+    if method in MATRIX_ROLLUP_BLOCK_FUNCTIONS:
+        return MATRIX_ROLLUP_BLOCK_FUNCTIONS[method](blocks)
     rollup_function = MATRIX_ROLLUP_FUNCTIONS[method]
     return [rollup_function(block) for block in blocks]
 
