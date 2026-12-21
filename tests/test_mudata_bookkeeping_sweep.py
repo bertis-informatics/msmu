@@ -136,7 +136,7 @@ def test_annotation_tool_and_observation_filter_calls_copy_like_mudata() -> None
         ("to_protein", lambda m: mm.pp.to_protein(m, top_n=3, rank_method="total_intensity")),
         (
             "correct_batch_effect",
-            lambda m: mm.pp.correct_batch_effect(m, modality="protein", method="median_center", category="cohort"),
+            lambda m: mm.pp.correct_batch_effect(m, modality="protein", method="median_center", batch_key="cohort"),
         ),
         ("tl.umap", lambda m: mm.tl.umap(m, modality="protein", n_neighbors=2, random_state=0)),
         ("scale_data", lambda m: mm.pp.scale_data(m, modality="protein")),
