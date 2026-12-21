@@ -127,12 +127,12 @@ def test_correct_batch_effect_estimates_from_targets_and_leaves_decoys_unchanged
     mdata = _make_mdata(is_sparse=is_sparse, has_missing_cells=has_missing_cells)
     original_values = _dense_values(mdata["protein"])
 
-    result = mm.pp.correct_batch_effect(mdata, modality="protein", method=method, category="batch")["protein"]
+    result = mm.pp.correct_batch_effect(mdata, modality="protein", method=method, batch_key="batch")["protein"]
     expected = mm.pp.correct_batch_effect(
         _make_mdata(is_sparse=is_sparse, include_decoys=False, has_missing_cells=has_missing_cells),
         modality="protein",
         method=method,
-        category="batch",
+        batch_key="batch",
     )["protein"]
 
     result_values = _dense_values(result)

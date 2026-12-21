@@ -32,7 +32,7 @@ def correct_batch_effect(
     modality: str,
     *,
     method: Literal["gis", "median_center", "combat", "continuous"],
-    category: str,
+    batch_key: str,
     layer: str | None = None,
     gis_samples: list[str] | None = None,
     drop_gis: bool = True,
@@ -57,7 +57,7 @@ def correct_batch_effect(
     Parameters:
         mdata: `MuData` object to batch correct.
         method: Batch correction method to use. Options are `'gis'`, `'median_center'`, `'combat'`, `'continuous'`.
-        category: Category in `.obs` to use for batch correction.
+        batch_key: Column in `.obs` that names each sample's batch.
         modality: Modality to batch correct.
         layer: Layer to batch correct. If `None`, the default layer (`.X`) will be used.
         gis_samples: List of GIS samples.
@@ -96,7 +96,7 @@ def correct_batch_effect(
         mdata=mdata,
         modality=modality,
         layer=layer,
-        category=category,
+        batch_key=batch_key,
         log_transformed=log_transformed,
     )
 
@@ -148,13 +148,13 @@ class BatchCorrector:
         mdata: md.MuData,
         modality: str,
         layer: str | None = None,
-        category: str | None = None,
+        batch_key: str | None = None,
         log_transformed: bool = True,
     ):
         self.mdata = mdata
         self.modality = modality
         self.layer = layer
-        self.category = category
+        self.batch_key = batch_key
         self.log_transformed = log_transformed
         # The correction is estimated from the targets only; the caller writes it into the target
         # columns and leaves the decoys unchanged.
@@ -289,9 +289,9 @@ class BatchCorrector:
         """
         Continuous batch correction using lowess.
 
-        Treats ``category`` as an ORDERED continuous covariate (e.g., acquisition / run order): the
+        Treats ``batch_key`` as an ORDERED continuous covariate (e.g., acquisition / run order): the
         per-feature trend against the batch index is fitted with lowess and removed. It is not meant
-        for an unordered/nominal batch label. Note the batch index orders ``category`` by its
+        for an unordered/nominal batch label. Note the batch index orders ``batch_key`` by its
         sorted-unique values, so a numeric run order stored as strings sorts lexicographically.
 
         reference: Diagnostics and correction of batch effects in large-scale proteomic studies: a tutorial
@@ -327,8 +327,8 @@ class BatchCorrector:
         return self.corrected_arr
 
     def _make_batch_matrix(self) -> tuple[np.ndarray, np.ndarray]:
-        obs_category = self.mdata.obs[self.category]
-        batches, batch_idx = np.unique(obs_category, return_inverse=True)
+        obs_batch = self.mdata.obs[self.batch_key]
+        batches, batch_idx = np.unique(obs_batch, return_inverse=True)
         return batches, batch_idx
 
     def _feature_batch_count(self, batch_idx: np.ndarray, n_batches: int) -> np.ndarray:

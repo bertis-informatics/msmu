@@ -605,3 +605,27 @@ def test_normalise_history_recorded_before_0_5_replays_with_the_current_names(re
 
     assert recorded == expected
 
+
+def test_batch_correction_recorded_with_category_replays_with_batch_key(tmp_path):
+    source = tmp_path / "source.h5mu"
+    obs = pd.DataFrame({"batch": ["b1", "b1", "b2", "b2"]}, index=["s1", "s2", "s3", "s4"])
+    mdata = md.MuData({"protein": ad.AnnData(
+        X=np.array([[1., 2.], [2., 3.], [5., 6.], [6., 8.]]),
+        obs=obs,
+        var=pd.DataFrame(index=["p1", "p2"]),
+    )})
+    mdata.obs["batch"] = obs["batch"]
+    mdata.write_h5mu(source)
+    with options(hashing=True):
+        original = mm.pv.log(mm.read_h5mu)(source)
+        original = mm.pp.correct_batch_effect(original, modality="protein", method="median_center", batch_key="batch")
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "correct_batch_effect":
+            event["parameters"]["category"] = event["parameters"].pop("batch_key")
+    assert compute_hash(replay(history, verify=True)) == compute_hash(original)
+    script = mm.pv.to_script(history, verify=True)
+    assert "batch_key='batch'" in script or 'batch_key="batch"' in script
+    namespace = {}
+    exec(script, namespace)
+    assert compute_hash(namespace["mdata"]) == compute_hash(original)

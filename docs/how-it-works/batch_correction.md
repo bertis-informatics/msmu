@@ -19,7 +19,7 @@ mdata = mm.pp.correct_batch_effect(
     mdata,
     modality="peptide",                      # or "protein"
     layer=None,                              # layer to correct, default is .X
-    category="batch",                        # batch information column in .obs
+    batch_key="batch",                       # batch information column in .obs
     method="gis",                            # options: "median_center", "gis", "combat", "continuous"
     gis_samples=["POOLED_1", "POOLED_2"],    # GIS channel names (for TMT data only)
     drop_gis=True,                           # whether to drop GIS channels after correction. Default is True
@@ -30,7 +30,7 @@ mdata = mm.pp.correct_batch_effect(
 mdata = mm.pp.correct_batch_effect(
     mdata,
     modality="peptide",
-    category="batch",
+    batch_key="batch",
     method="median_center",
 )
 
@@ -38,7 +38,7 @@ mdata = mm.pp.correct_batch_effect(
 mdata = mm.pp.correct_batch_effect(
     mdata,
     modality="protein",
-    category="run_order",
+    batch_key="run_order",
     method="continuous",
 )
 ```
@@ -49,7 +49,7 @@ mdata = mm.pp.correct_batch_effect(
 - **`gis`** — TMT/IRS. Needs the pooled reference (GIS) channels named in `gis_samples`, present in every plex. Assumes log-transformed input; normalizes each feature to its plex reference and restores the IRS geometric-mean scale.
 - **`median_center`** — removes each batch's per-feature median; assumes a balanced design (batch medians comparable). Works at any level.
 - **`combat`** — `inmoose`'s ComBat implementation; models batch location/scale and handles its own scaling (no separate restore).
-- **`continuous`** — lowess against an **ordered** covariate (e.g., run / acquisition order in `category`), not a nominal batch label.
+- **`continuous`** — lowess against an **ordered** covariate (e.g., run / acquisition order in `batch_key`), not a nominal batch label.
 - **Output scale.** Abundance on a shared (peptide/protein) matrix; reference-relative (ratio / centered) on a block-diagonal (raw split-PSM) matrix. The restore is a per-feature constant, so it does not change differential-expression contrasts — it only sets the abundance scale.
 
 ## References
