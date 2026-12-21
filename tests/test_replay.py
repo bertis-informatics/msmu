@@ -604,3 +604,4 @@ def test_normalise_history_recorded_before_0_5_replays_with_the_current_names(re
     _upgrade_removed_normalise_arguments(recorded)
 
     assert recorded == expected
+

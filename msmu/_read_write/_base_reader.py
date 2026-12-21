@@ -54,7 +54,7 @@ VAR_COLUMNS_IN_ORDER: tuple[str, ...] = (
     "expmass",
     "calcmass",
     "rt",
-    "PEP",
+    "pep",
     "score",
     "q_value",
 )
@@ -310,6 +310,9 @@ class SearchResultReader:
         table does not have, a name the reader writes (``decoy`` is written last), and two columns
         that would be carried under one name."""
         reserved_names = set(self.used_feature_cols) | {DECOY_COLUMN}
+        # A vendor's own "PEP" is the posterior error probability the reader writes as "pep".
+        if "pep" in reserved_names:
+            reserved_names.add("PEP")
         carried: dict[str, str] = {}
         for raw_column in self._extra_columns:
             if raw_column not in header:

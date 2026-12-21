@@ -66,7 +66,7 @@ class MaxQuantReader(SearchResultReader):
                 "rt",
                 "missed_cleavages",
                 "contaminant",
-                "PEP",
+                "pep",
                 "score",
             ]
         )
@@ -123,7 +123,7 @@ class MaxQuantReader(SearchResultReader):
             pl.col("Raw file"),  # -> filename
             pl.col("MS/MS Scan Number"),  # -> scan_num
             pl.col("Retention time"),  # -> rt
-            pl.col("PEP"),
+            pl.col("PEP").alias("pep"),
             pl.col("Score"),  # -> score
         ).to_pandas()
 

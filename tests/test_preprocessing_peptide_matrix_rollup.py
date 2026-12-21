@@ -48,7 +48,7 @@ def _label_free_psm_mdata() -> MuData:
             "stripped_peptide": [peptide for peptide, *_ in psms],
             "proteins": ["A" if peptide == "P" else "B" for peptide, *_ in psms],
             "charge": pd.array([charge for _, charge, *_ in psms], dtype="Int64"),
-            "PEP": np.linspace(0.001, 0.01, len(psms)),
+            "pep": np.linspace(0.001, 0.01, len(psms)),
         },
         index=[f"psm{i}" for i in range(len(psms))],
     )
@@ -84,7 +84,7 @@ def _two_plex_tmt_mdata() -> MuData:
             "stripped_peptide": ["P", "P", "P", "Q"],
             "proteins": ["A", "A", "A", "B"],
             "charge": pd.array([2, 3, 2, 2], dtype="Int64"),
-            "PEP": [0.001, 0.002, 0.003, 0.004],
+            "pep": [0.001, 0.002, 0.003, 0.004],
         },
         index=[f"psm{i}" for i in range(4)],
     )

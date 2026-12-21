@@ -596,10 +596,10 @@ def test_filter_on_layers_empties_failing_cells_and_drops_emptied_variables(wide
         np.array([[0.001, 0.003, np.nan, 0.004], [0.002, np.nan, 0.004, np.nan]], dtype="float32"),
     )
     np.testing.assert_array_equal(
-        precursor.layers["PEP"], np.array([[0.01, 0.03, np.nan, 0.04], [0.02, np.nan, 0.04, np.nan]], dtype="float32")
+        precursor.layers["pep"], np.array([[0.01, 0.03, np.nan, 0.04], [0.02, np.nan, 0.04, np.nan]], dtype="float32")
     )
     assert precursor.X.dtype == np.float32
-    assert {key for key in precursor.layers.keys() if key is not None} == {"q_value", "PEP"}
+    assert {key for key in precursor.layers.keys() if key is not None} == {"q_value", "pep"}
     assert "filter" not in precursor.uns
     assert get_log(filtered)["events"][-1]["parameters"]["on"] == "layers"
 
@@ -630,7 +630,7 @@ def test_filter_on_layers_never_passes_a_missing_score(wide_precursor_mdata):
 
     assert precursor.var_names.tolist() == ["AAK2", "AAK3", "CCR2", "DDK2", "XXK2", "YYR2"]
     assert np.isnan(precursor.X[0, 0])
-    assert np.isnan(precursor.layers["PEP"][0, 0])
+    assert np.isnan(precursor.layers["pep"][0, 0])
     assert precursor.X[1, 0] == 12.0
     assert np.isnan(precursor.X[1, 2])
 
@@ -743,3 +743,17 @@ def test_filter_does_not_warn_about_deprecation(filter_mdata):
         mm.pp.filter(filter_mdata, "psm", on="var", column="score", keep="gt", value=15.0)
 
     assert _files_blamed_for_the_filter_deprecation(recorded) == []
+
+
+def test_a_filter_on_PEP_recorded_before_0_5_replays_on_pep(wide_precursor_mdata, tmp_path):
+    source = tmp_path / "wide.h5mu"
+    wide_precursor_mdata.write_h5mu(source)
+    with mm.pv.options(hashing=True):
+        original = mm.pv.log(mm.read_h5mu)(source)
+        out = mm.pp.filter(original, "precursor", on="layers", column="pep", keep="lt", value=0.035)
+    history = get_log(out)
+    history["events"][-1]["parameters"]["column"] = "PEP"  # as msmu recorded it before 0.5
+
+    replayed = mm.pv.replay(history, verify=False)
+
+    assert replayed["precursor"].var_names.tolist() == out["precursor"].var_names.tolist()

@@ -162,7 +162,7 @@ def wide_precursor_mdata() -> MuData:
     adata.layers["q_value"] = np.array(
         [[0.001, 0.02, 0.003, np.nan, 0.004, np.nan], [0.002, np.nan, 0.5, 0.004, np.nan, 0.2]], dtype="float32"
     )
-    adata.layers["PEP"] = np.array(
+    adata.layers["pep"] = np.array(
         [[0.01, 0.2, 0.03, np.nan, 0.04, np.nan], [0.02, np.nan, 0.9, 0.04, np.nan, 0.6]], dtype="float32"
     )
     return _make_mdata({"precursor": adata})

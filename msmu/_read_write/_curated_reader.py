@@ -51,12 +51,12 @@ logger = get_logger(__name__)
 _INNERMOST_TAG = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 
 # The optional members of the shared ``.var`` vocabulary (``VAR_COLUMNS_IN_ORDER``): present only when the
-# curation names a source for them. APB's catalog has terms for ``rt``, ``PEP`` and the q-value; the
+# curation names a source for them. APB's catalog has terms for ``rt``, ``pep`` and the q-value; the
 # PSM-level columns (``scan_num``, ``missed_cleavages``, ``score``, ``expmass``, ``calcmass``) come from a
 # rule document that declares them; ``engine_protein_group`` from one whose ``protein_assignment``
 # is a column of its own next to the accessions.
 OPTIONAL_VAR_COLUMNS: frozenset[str] = frozenset(
-    {"engine_protein_group", "scan_num", "missed_cleavages", "expmass", "calcmass", "rt", "PEP", "score", "q_value"}
+    {"engine_protein_group", "scan_num", "missed_cleavages", "expmass", "calcmass", "rt", "pep", "score", "q_value"}
 )
 # A text scan column is one of two shapes, found once from its values. An mzML native id
 # ("controllerType=0 controllerNumber=1 scan=30069", as Sage copies it) is reduced to its scan
@@ -67,7 +67,7 @@ SPECTRUM_ID_PATTERN = r"^(.+)\.(\d+)\.\d+\.\d+$"
 ScanStyle = Literal["number", "native_id", "spectrum_id"]
 # The PEP is read from the first of these the curation maps; the second holds its log10. The
 # retention time likewise, the second holding seconds.
-PEP_SOURCE_KEYS: tuple[str, ...] = ("PEP", LOG10_PEP)
+PEP_SOURCE_KEYS: tuple[str, ...] = ("pep", LOG10_PEP)
 RT_SOURCE_KEYS: tuple[str, ...] = ("rt", RT_SECONDS)
 # A channel named by its reporter ion already ("126", "127N", "134C"), as FragPipe names its columns.
 _REPORTER_LABEL = re.compile(r"^1[23]\d[NC]?$")
@@ -229,7 +229,7 @@ class CuratedLongReader(SearchResultReader):
             name
             for name in OPTIONAL_VAR_COLUMNS
             if (name == "q_value" and self.q_value_column is not None)
-            or (name == "PEP" and any(key in curation.identification for key in PEP_SOURCE_KEYS))
+            or (name == "pep" and any(key in curation.identification for key in PEP_SOURCE_KEYS))
             or (name == "rt" and any(key in curation.identification for key in RT_SOURCE_KEYS))
             or name in curation.identification
         }
@@ -536,8 +536,8 @@ class CuratedLongReader(SearchResultReader):
                 continue  # the engine's group is parsed with the accessions (_protein_expressions)
             if msmu_column == "scan_num" and "scan_num" in mapping:
                 expressions.append(self._scan_number_expression(mapping["scan_num"]).alias("scan_num"))
-            elif msmu_column == "PEP" and "PEP" not in mapping and LOG10_PEP in mapping:
-                expressions.append((pl.lit(10.0) ** pl.col(mapping[LOG10_PEP])).alias("PEP"))
+            elif msmu_column == "pep" and "pep" not in mapping and LOG10_PEP in mapping:
+                expressions.append((pl.lit(10.0) ** pl.col(mapping[LOG10_PEP])).alias("pep"))
             elif msmu_column == "rt" and "rt" not in mapping and RT_SECONDS in mapping:
                 expressions.append((pl.col(mapping[RT_SECONDS]) / 60.0).alias("rt"))
             elif msmu_column in mapping:
