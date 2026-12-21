@@ -22,6 +22,11 @@ from git tags via setuptools-scm.
   plex (align plexes afterwards, e.g. with `correct_batch_effect`); a wide `precursor` modality
   uses its precursors. A sparse PSM matrix is densified one peptide block at a time. `n_jobs`
   spreads the work over processes.
+- **`to_protein` adds `.var["residual"]`.** The median absolute residual of a protein's
+  peptides around its rolled-up profile, each peptide's own level removed, in the units of `.X`:
+  how far the peptides disagree on the change between samples. Defined the same way for every
+  `agg_method` (not added for `sum` or without quantification), and 0 where there is nothing to
+  measure (a single peptide), so it is read together with `count_peptide_quantified`.
 - **Rollups count their evidence in `.var` and per sample in layers.** `to_peptide` adds
   `count_precursor` (distinct charges), `count_run` and the rows used for the quantification after
   the purity and `top_n` masks (`count_psm_quantified`, or `count_precursor_quantified` for DIA and

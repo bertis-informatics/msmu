@@ -23,6 +23,7 @@ from ._summarisation import (
     count_observed_features_by_group,
     identified_runs,
     observed_quantification,
+    residual_size_by_group,
     warn_if_not_log_scale,
 )
 from .._statistics._target_decoy_q import estimate_q_values
@@ -349,6 +350,9 @@ def _add_protein_evidence(
     return _insert_after(protein_var, anchor, counts), count_layers
 
 
+RESIDUAL_COLUMN = "residual"
+
+
 def _insert_after(table: pd.DataFrame, anchor: str, columns: dict[str, pd.Series]) -> pd.DataFrame:
     """``table`` with ``columns`` inserted after ``anchor``, or appended where ``anchor`` is absent."""
     table = table.drop(columns=[name for name in columns if name in table.columns])
@@ -436,7 +440,7 @@ def to_protein(
         n_jobs: Number of worker processes for `"median_polish"`, `"directlfq"` and `"robust"`, which roll up each protein group separately. The result does not depend on it. Defaults to `1`.
 
     Returns:
-        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`. A peptide modality without quantification (`.X is None`) gives a protein `.X` of `None`. `.var["count_peptide_quantified"]` and the layer `count_peptide` count the peptides with a value used for the quantification (overall and per sample), and `.var["count_run"]` the runs identifying any of the protein's peptides, read from the `psm` or `precursor` modality.
+        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`. A peptide modality without quantification (`.X is None`) gives a protein `.X` of `None`. `.var["count_peptide_quantified"]` and the layer `count_peptide` count the peptides with a value used for the quantification (overall and per sample), and `.var["count_run"]` the runs identifying any of the protein's peptides, read from the `psm` or `precursor` modality. `.var["residual"]` is the median absolute residual of the protein's peptides around its rolled-up profile, each peptide's own level removed, in the units of `.X`: how far the peptides disagree on the change between samples. It is 0 where there is nothing to measure (a single peptide), so read it with `count_peptide_quantified`; it is not added for `agg_method="sum"` or without quantification.
 
     Notes:
         q-values are estimated over the rows this call returns. [`adjust_ptm_by_protein`][msmu.pp.adjust_ptm_by_protein] and `select_repr_protein` expect rows of unique peptides, so filter a `"keep"` result before them.
@@ -509,6 +513,11 @@ def to_protein(
     quant_df_agg = aggregator.aggregate_quantification()
     if quant_df_agg is not None:
         logger.debug("Aggregated protein quantification shape: %s", quant_df_agg.shape)
+
+    if quant_df_agg is not None and agg_method != "sum" and isinstance(quantification_df, pd.DataFrame):
+        residual = residual_size_by_group(quantification_df, identification_df[_protein_col], quant_df_agg)
+        anchor = "count_run" if "count_run" in ident_df_agg.columns else "count_peptide_quantified"
+        ident_df_agg = _insert_after(ident_df_agg, anchor, {RESIDUAL_COLUMN: residual.reindex(ident_df_agg.index)})
 
     # build protein-level anndata
     protein_adata = _build_summarised_adata(quant_df_agg, ident_df_agg, adata_to_summarise.obs_names)

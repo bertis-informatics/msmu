@@ -728,9 +728,11 @@ def test_rollups_run_without_pep_and_count_columns():
     assert protein.var.columns.tolist() == [
         "count_stripped_peptide",
         "count_peptide_quantified",
+        "residual",
         "decoy",
         "peptide_type",
     ]
+    assert protein.var["residual"].tolist() == [0.0, 0.0, 0.0, 0.0]
     assert protein.var["decoy"].tolist() == [0, 0, 0, 1]
     np.testing.assert_array_equal(protein.X, [[2.0, 5.0, 7.0, 9.0]])
 
