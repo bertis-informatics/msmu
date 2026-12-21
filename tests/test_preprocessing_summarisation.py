@@ -520,7 +520,7 @@ def test_aggregator_skips_optional_columns_but_requires_the_annotations():
 def test_to_peptide_summarises_a_wide_precursor_modality(wide_precursor_mdata):
     import msmu as mm
 
-    mdata = mm.pp.to_peptide(wide_precursor_mdata)
+    mdata = mm.pp.to_peptide(wide_precursor_mdata, agg_method="median")
     peptide = mdata["peptide"]
 
     # The decoy precursors XXK2 and YYR2 become the decoy peptides XXK and YYR.
@@ -590,7 +590,7 @@ def test_to_peptide_summarises_only_quantification_without_a_pep_layer(wide_prec
 
     del wide_precursor_mdata["precursor"].layers["PEP"]
 
-    peptide = mm.pp.to_peptide(wide_precursor_mdata)["peptide"]
+    peptide = mm.pp.to_peptide(wide_precursor_mdata, agg_method="median")["peptide"]
 
     np.testing.assert_array_equal(
         peptide.X, np.array([[15.0, 30.0, np.nan, 5.0, np.nan], [12.0, 34.0, 40.0, np.nan, 6.0]])

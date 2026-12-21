@@ -183,6 +183,25 @@ MAX_PLAUSIBLE_LOG2_INTENSITY: float = 64.0
 MIN_COMPARABLE_OBSERVATION_COUNT: int = 2
 
 
+def _observed_maximum(matrix) -> float:
+    """Largest observed value of a quantification matrix, ``NaN`` when nothing is observed."""
+    if isinstance(matrix, SparseQuant):
+        matrix = matrix.matrix
+    # Only the stored values matter here, so a sparse matrix is never densified.
+    values = np.asarray(matrix.data, dtype=float) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
+    if values.size == 0 or np.all(np.isnan(values)):
+        return float("nan")
+    return float(np.nanmax(values))
+
+
+def looks_like_linear_intensity(matrix) -> bool:
+    """Whether a matrix's values are too large to be log2 intensities (a heuristic)."""
+    if matrix is None:
+        return False
+    observed_maximum = _observed_maximum(matrix)
+    return bool(np.isfinite(observed_maximum) and observed_maximum > MAX_PLAUSIBLE_LOG2_INTENSITY)
+
+
 def warn_if_not_log_scale(matrix, context: str) -> None:
     """Warn when a matrix headed for an additive rollup still looks like linear intensities.
 
@@ -193,14 +212,7 @@ def warn_if_not_log_scale(matrix, context: str) -> None:
     """
     if matrix is None:
         return
-    if isinstance(matrix, SparseQuant):
-        matrix = matrix.matrix
-    # Only the stored values matter here, so a sparse matrix is never densified.
-    values = np.asarray(matrix.data, dtype=float) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
-    if values.size == 0:
-        return
-
-    observed_maximum = np.nanmax(values) if np.any(~np.isnan(values)) else np.nan
+    observed_maximum = _observed_maximum(matrix)
     if np.isfinite(observed_maximum) and observed_maximum > MAX_PLAUSIBLE_LOG2_INTENSITY:
         logger.warning(
             "%s: values reach %.3g, which looks like linear intensity rather than log2. "

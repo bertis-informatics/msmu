@@ -78,6 +78,17 @@ from git tags via setuptools-scm.
 
 ### Changed
 
+- **Rollups default to the robust summarization for label-free data.** `agg_method` of `to_peptide`,
+  `to_protein` and `to_ptm` now defaults to `None` and is chosen from the data: `"robust"` for
+  label-free log2 quantification of two or more samples; `"median"` where a matrix rollup does not
+  apply (values that look like linear intensities, a single sample), with the reason logged. TMT
+  keeps its defaults (`"median"`; `"median_polish"` in `to_ptm`) until the matrix rollups are checked
+  on TMT data. A median moves with the features observed in each sample: over 14 DIA experiments,
+  combining charge states by median shifted the protein profile by more than 1 log2 in 8.7% of the
+  protein groups having a peptide with several charge states, against 0.5% with a matrix rollup.
+  **Breaking**: a call without `agg_method` gives different values on label-free log2 data, leaves
+  a sample no feature links to the others `NaN`, and is slower; pass `agg_method="median"`
+  (`"median_polish"` for `to_ptm`) to keep the earlier result.
 - **Arguments after the data are keyword-only.** Every public `pp`, `tl`, `io`, `pl` and `utils`
   function takes its data positionally (`mdata`, the `modality`, a second object or file such as
   `global_mdata`, `quant_data`, `mzml_paths` or `filename`) and everything else by name:
