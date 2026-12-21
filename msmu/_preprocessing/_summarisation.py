@@ -1,3 +1,4 @@
+import warnings
 import re
 from collections import Counter
 from collections.abc import Sequence
@@ -1192,6 +1193,41 @@ def observed_quantification(quantification_df: "pd.DataFrame | SparseQuant") -> 
             shape=(stored.shape[1], stored.shape[0]),
         )
     return sp.csr_matrix(quantification_df.notna().to_numpy(), dtype=np.int32)
+
+
+def residual_size_by_group(
+    quantification_df: pd.DataFrame, group_keys: pd.Series, aggregated_df: pd.DataFrame
+) -> pd.Series:
+    """How far a group's features depart from the group's rolled-up profile, one value per group.
+
+    A feature's values minus the group's values leave the feature's own level and a residual; the
+    level is taken as the feature's median difference, and the result is the median absolute
+    residual over the group's features. It is in the units of the quantification (log2 for the
+    usual input) and is defined the same way for every aggregation method. Features with a single
+    value have a residual of 0 by construction and are left out. A group with nothing left to
+    measure (one feature, or no feature observed with the group in two samples) gets 0, so the
+    value is read together with the group's feature count.
+    """
+    groups = aggregated_df.index
+    codes = groups.get_indexer(group_keys.reindex(quantification_df.index).to_numpy())
+    has_group = codes >= 0
+    features = quantification_df.to_numpy(dtype=float)[has_group]
+    codes = codes[has_group]
+    aggregated = aggregated_df.reindex(columns=quantification_df.columns).to_numpy(dtype=float)
+    difference = features - aggregated[codes]
+    observed = ~np.isnan(difference)
+    informative = observed.sum(axis=1) >= 2
+    difference, codes, observed = difference[informative], codes[informative], observed[informative]
+    result = pd.Series(0.0, index=groups)
+    if not len(difference):
+        return result
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        residual = np.abs(difference - np.nanmedian(difference, axis=1, keepdims=True))
+    cell_group = np.broadcast_to(codes[:, None], residual.shape)[observed]
+    medians = pd.Series(residual[observed]).groupby(cell_group).median()
+    result.iloc[medians.index.to_numpy()] = medians.to_numpy()
+    return result
 
 
 def count_observed_features_by_group(

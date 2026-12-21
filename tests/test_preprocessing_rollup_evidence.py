@@ -8,6 +8,7 @@ from, in `.var` and per sample, and the runs identifying any of its peptides.
 """
 
 import numpy as np
+import pytest
 import pandas as pd
 import scipy.sparse as sp
 from anndata import AnnData
@@ -154,3 +155,53 @@ def test_identifications_without_quantification_get_counts_but_no_count_layers()
     assert peptide.var["count_run"].tolist() == [1, 2, 1]
     assert "count_psm_quantified" not in peptide.var.columns
     assert [name for name in peptide.layers.keys() if name is not None] == []
+
+
+def _peptide_mdata_for_residual() -> MuData:
+    """P1: two peptides rising by 2 and 4 plus one seen in one sample; P2: a single peptide."""
+    peptide_var = pd.DataFrame(
+        {
+            "stripped_peptide": ["PA", "PB", "PC", "PD"],
+            "protein_group": ["P1", "P1", "P1", "P2"],
+            "peptide_type": ["unique"] * 4,
+            "decoy": [0, 0, 0, 0],
+        },
+        index=["PA", "PB", "PC", "PD"],
+    )
+    values = np.array([[20.0, 25.0, 18.0, 30.0], [22.0, 29.0, np.nan, 31.0]])
+    peptide = AnnData(X=values, obs=pd.DataFrame(index=["run1", "run2"]), var=peptide_var)
+    return MuData({"peptide": peptide})
+
+
+@pytest.mark.parametrize("agg_method", ["median", "mean", "median_polish", "directlfq", "robust"])
+def test_protein_residual_measures_the_disagreement_of_its_peptides(agg_method):
+    protein = mm.pp.to_protein(_peptide_mdata_for_residual(), agg_method=agg_method, calculate_q=False)["protein"]
+
+    columns = protein.var.columns.tolist()
+    assert columns.index("rollup_residual") == columns.index("count_peptide_quantified") + 1
+    change = protein.X[1, 0] - protein.X[0, 0]
+    # PA rises by 2 and PB by 4; each is off the protein's change by half of its distance to it.
+    # PC has one value and says nothing about the change.
+    expected = np.median([abs(2 - change) / 2] * 2 + [abs(4 - change) / 2] * 2)
+    assert protein.var.loc["P1", "rollup_residual"] == pytest.approx(expected)
+    # A single peptide leaves nothing to measure.
+    assert protein.var.loc["P2", "rollup_residual"] == 0.0
+
+
+def test_protein_residual_is_zero_for_peptides_that_agree():
+    mdata = _peptide_mdata_for_residual()
+    mdata["peptide"].X[1, 1] = 27.0  # PB now rises by 2, as PA does
+
+    protein = mm.pp.to_protein(mdata, agg_method="robust", calculate_q=False)["protein"]
+
+    assert protein.var.loc["P1", "rollup_residual"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_protein_residual_is_not_added_for_a_sum_or_without_quantification():
+    summed = mm.pp.to_protein(_peptide_mdata_for_residual(), agg_method="sum", calculate_q=False)["protein"]
+    assert "rollup_residual" not in summed.var.columns
+
+    mdata = _peptide_mdata_for_residual()
+    without_values = AnnData(X=None, obs=mdata["peptide"].obs.copy(), var=mdata["peptide"].var.copy())
+    protein = mm.pp.to_protein(MuData({"peptide": without_values}), calculate_q=False)["protein"]
+    assert "rollup_residual" not in protein.var.columns
