@@ -349,7 +349,7 @@ def _add_protein_evidence(
     return _insert_after(protein_var, anchor, counts), count_layers
 
 
-RESIDUAL_COLUMN = "rollup_residual"
+RESIDUAL_COLUMN = "residual"
 
 
 def _insert_after(table: pd.DataFrame, anchor: str, columns: dict[str, pd.Series]) -> pd.DataFrame:
@@ -438,7 +438,7 @@ def to_protein(
         n_jobs: Number of worker processes for `"median_polish"`, `"directlfq"` and `"robust"`, which roll up each protein group separately. The result does not depend on it. Defaults to `1`.
 
     Returns:
-        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`. A peptide modality without quantification (`.X is None`) gives a protein `.X` of `None`. `.var["count_peptide_quantified"]` and the layer `count_peptide` count the peptides with a value used for the quantification (overall and per sample), and `.var["count_run"]` the runs identifying any of the protein's peptides, read from the `psm` or `precursor` modality. `.var["rollup_residual"]` is the median absolute residual of the protein's peptides around its rolled-up profile, each peptide's own level removed, in the units of `.X`: how far the peptides disagree on the change between samples. It is 0 where there is nothing to measure (a single peptide), so read it with `count_peptide_quantified`; it is not added for `agg_method="sum"` or without quantification.
+        `MuData` object containing protein-level data. `.var["peptide_type"]` says whether a row's peptides are `unique` to it or `shared`. A peptide modality without quantification (`.X is None`) gives a protein `.X` of `None`. `.var["count_peptide_quantified"]` and the layer `count_peptide` count the peptides with a value used for the quantification (overall and per sample), and `.var["count_run"]` the runs identifying any of the protein's peptides, read from the `psm` or `precursor` modality. `.var["residual"]` is the median absolute residual of the protein's peptides around its rolled-up profile, each peptide's own level removed, in the units of `.X`: how far the peptides disagree on the change between samples. It is 0 where there is nothing to measure (a single peptide), so read it with `count_peptide_quantified`; it is not added for `agg_method="sum"` or without quantification.
 
     Notes:
         q-values are estimated over the rows this call returns. [`adjust_ptm_by_protein`][msmu.pp.adjust_ptm_by_protein] and `select_repr_protein` expect rows of unique peptides, so filter a `"keep"` result before them.

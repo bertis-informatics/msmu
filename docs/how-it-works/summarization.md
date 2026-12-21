@@ -84,11 +84,11 @@ counts.
 | protein | `count_stripped_peptide` | distinct peptide sequences |
 | protein | `count_peptide_quantified` | peptides with a value used for the quantification (after `top_n` and `shared_peptide`) |
 | protein | `count_run` | runs identifying any of the protein's peptides, read from the `psm` (or `precursor`) modality |
-| protein | `rollup_residual` | how far the protein's peptides disagree on the change between samples (see below) |
+| protein | `residual` | how far the protein's peptides disagree on the change between samples (see below) |
 
 A row of a DIA `psm` modality is one run's precursor, not a spectrum, so DIA has no `count_psm`.
 
-`rollup_residual` says whether the peptides behind a protein value tell the same story. Each
+`residual` says whether the peptides behind a protein value tell the same story. Each
 peptide's values minus the protein's values leave the peptide's own level (taken as its median
 difference) and a residual; the column is the median absolute residual, in the units of `.X`
 (log2 for the usual input). It is computed the same way for every `agg_method`, so it can be

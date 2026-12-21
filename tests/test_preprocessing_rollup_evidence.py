@@ -178,14 +178,14 @@ def test_protein_residual_measures_the_disagreement_of_its_peptides(agg_method):
     protein = mm.pp.to_protein(_peptide_mdata_for_residual(), agg_method=agg_method, calculate_q=False)["protein"]
 
     columns = protein.var.columns.tolist()
-    assert columns.index("rollup_residual") == columns.index("count_peptide_quantified") + 1
+    assert columns.index("residual") == columns.index("count_peptide_quantified") + 1
     change = protein.X[1, 0] - protein.X[0, 0]
     # PA rises by 2 and PB by 4; each is off the protein's change by half of its distance to it.
     # PC has one value and says nothing about the change.
     expected = np.median([abs(2 - change) / 2] * 2 + [abs(4 - change) / 2] * 2)
-    assert protein.var.loc["P1", "rollup_residual"] == pytest.approx(expected)
+    assert protein.var.loc["P1", "residual"] == pytest.approx(expected)
     # A single peptide leaves nothing to measure.
-    assert protein.var.loc["P2", "rollup_residual"] == 0.0
+    assert protein.var.loc["P2", "residual"] == 0.0
 
 
 def test_protein_residual_is_zero_for_peptides_that_agree():
@@ -194,14 +194,14 @@ def test_protein_residual_is_zero_for_peptides_that_agree():
 
     protein = mm.pp.to_protein(mdata, agg_method="robust", calculate_q=False)["protein"]
 
-    assert protein.var.loc["P1", "rollup_residual"] == pytest.approx(0.0, abs=1e-9)
+    assert protein.var.loc["P1", "residual"] == pytest.approx(0.0, abs=1e-9)
 
 
 def test_protein_residual_is_not_added_for_a_sum_or_without_quantification():
     summed = mm.pp.to_protein(_peptide_mdata_for_residual(), agg_method="sum", calculate_q=False)["protein"]
-    assert "rollup_residual" not in summed.var.columns
+    assert "residual" not in summed.var.columns
 
     mdata = _peptide_mdata_for_residual()
     without_values = AnnData(X=None, obs=mdata["peptide"].obs.copy(), var=mdata["peptide"].var.copy())
     protein = mm.pp.to_protein(MuData({"peptide": without_values}), calculate_q=False)["protein"]
-    assert "rollup_residual" not in protein.var.columns
+    assert "residual" not in protein.var.columns
