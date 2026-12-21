@@ -37,7 +37,7 @@ def test_aggregator_peptide_quantification():
             "peptide": ["p1", "p1", "p2"],
             "proteins": ["A", "A", "B"],
             "stripped_peptide": ["p1", "p1", "p2"],
-            "PEP": [0.1, 0.2, 0.3],
+            "pep": [0.1, 0.2, 0.3],
         },
         index=["f1", "f2", "f3"],
     )
@@ -286,7 +286,7 @@ def test_aggregator_quantification_median_polish():
             "peptide": ["p1", "p2", "p3"],
             "protein_group": ["A", "A", "B"],
             "stripped_peptide": ["p1", "p2", "p3"],
-            "PEP": [0.1, 0.2, 0.3],
+            "pep": [0.1, 0.2, 0.3],
         },
         index=["f1", "f2", "f3"],
     )
@@ -365,7 +365,7 @@ def test_aggregator_quantification_directlfq():
             "peptide": ["p1", "p2", "p3"],
             "protein_group": ["A", "A", "B"],
             "stripped_peptide": ["p1", "p2", "p3"],
-            "PEP": [0.1, 0.2, 0.3],
+            "pep": [0.1, 0.2, 0.3],
         },
         index=["f1", "f2", "f3"],
     )
@@ -419,7 +419,7 @@ def test_peptide_and_protein_summarisation_share_tied_pep_policy():
         "peptide": peptides,
         "stripped_peptide": peptides,
         "proteins": ["P0", "P1", "P2", "P3", "P4", "decoy_P5"],
-        "PEP": [0.1] * 6,
+        "pep": [0.1] * 6,
         "decoy": [0, 0, 0, 0, 0, 1],
     }, index=[f"psm_{i}" for i in range(6)])
     psm = AnnData(X=np.ones((1, 6)), obs=pd.DataFrame(index=["sample"]), var=ident)
@@ -443,7 +443,7 @@ def test_to_peptide_carries_the_engine_protein_group_the_reader_wrote():
         "stripped_peptide": ["AA", "AA", "BB"],
         "proteins": ["P0;P1", "P0;P1", "P2"],
         "engine_protein_group": ["P0", "P0", "P2"],
-        "PEP": [0.1, 0.2, 0.1],
+        "pep": [0.1, 0.2, 0.1],
         "decoy": [0, 0, 0],
     }, index=["psm_0", "psm_1", "psm_2"])
     psm = AnnData(X=np.ones((1, 3)), obs=pd.DataFrame(index=["sample"]), var=ident)
@@ -483,7 +483,7 @@ def test_to_peptide_keeps_the_sample_annotations_on_a_replaced_peptide_modality(
 
 def test_aggregator_peptide_omits_the_psm_count_on_request():
     id_df = pd.DataFrame(
-        {"peptide": ["p1", "p1"], "proteins": ["A", "A"], "stripped_peptide": ["p1", "p1"], "PEP": [0.1, 0.2]},
+        {"peptide": ["p1", "p1"], "proteins": ["A", "A"], "stripped_peptide": ["p1", "p1"], "pep": [0.1, 0.2]},
         index=["f1", "f2"],
     )
     quant_df = pd.DataFrame({"s1": [1.0, 2.0]}, index=id_df.index)
@@ -497,7 +497,7 @@ def test_aggregator_peptide_omits_the_psm_count_on_request():
         should_count_psm=False,
     )
 
-    assert aggregator.aggregate_identification().columns.tolist() == ["peptide", "proteins", "stripped_peptide", "PEP"]
+    assert aggregator.aggregate_identification().columns.tolist() == ["peptide", "proteins", "stripped_peptide", "pep"]
 
 
 def test_aggregator_skips_optional_columns_but_requires_the_annotations():
@@ -539,7 +539,7 @@ def test_to_peptide_summarises_a_wide_precursor_modality(wide_precursor_mdata):
         "count_precursor",
         "count_precursor_quantified",
         "count_run",
-        "PEP",
+        "pep",
         "decoy",
         "q_value",
     ]
@@ -564,7 +564,7 @@ def test_to_peptide_scores_a_wide_precursor_from_its_pep_layer(wide_precursor_md
 
     # Best PEP over runs, then over the precursors of the peptide: AAK takes 0.01 of AAK2 in run1,
     # not 0.02 (AAK2 in run2) or 0.2 (AAK3); CCR takes 0.03 of run1, not 0.9 of run2.
-    assert peptide.var["PEP"].tolist() == pytest.approx([0.01, 0.03, 0.04, 0.04, 0.6])
+    assert peptide.var["pep"].tolist() == pytest.approx([0.01, 0.03, 0.04, 0.04, 0.6])
     # Targets and decoys ordered by PEP: AAK 0.01, CCR 0.03, DDK and decoy XXK 0.04, decoy YYR 0.6.
     # (decoys + 1) / targets at each PEP is 1/1, 1/2, 2/3, 3/3; a q-value is the smallest from there on.
     assert peptide.var["q_value"].tolist() == pytest.approx([1 / 2, 1 / 2, 2 / 3, 2 / 3, 1.0])
@@ -577,18 +577,18 @@ def test_to_peptide_scores_a_wide_precursor_from_the_cells_a_layer_filter_left(w
 
     # Emptying the cells with PEP below 0.015 removes AAK2 in run1, the best score AAK had.
     filtered = mm.pp.filter(
-        wide_precursor_mdata, modality="precursor", on="layers", column="PEP", keep="gt", value=0.015
+        wide_precursor_mdata, modality="precursor", on="layers", column="pep", keep="gt", value=0.015
     )
 
     peptide = mm.pp.to_peptide(filtered)["peptide"]
 
-    assert peptide.var["PEP"].tolist() == pytest.approx([0.02, 0.03, 0.04, 0.04, 0.6])
+    assert peptide.var["pep"].tolist() == pytest.approx([0.02, 0.03, 0.04, 0.04, 0.6])
 
 
 def test_to_peptide_summarises_only_quantification_without_a_pep_layer(wide_precursor_mdata):
     import msmu as mm
 
-    del wide_precursor_mdata["precursor"].layers["PEP"]
+    del wide_precursor_mdata["precursor"].layers["pep"]
 
     peptide = mm.pp.to_peptide(wide_precursor_mdata)["peptide"]
 
@@ -625,10 +625,10 @@ def test_to_peptide_carries_the_pep_of_a_wide_precursor_without_decoys(wide_prec
         "count_precursor",
         "count_precursor_quantified",
         "count_run",
-        "PEP",
+        "pep",
         "decoy",
     ]
-    assert peptide.var["PEP"].tolist() == pytest.approx([0.01, 0.03, 0.04])
+    assert peptide.var["pep"].tolist() == pytest.approx([0.01, 0.03, 0.04])
     assert "Decoy data not found. Skipping q-value calculation." in caplog.text
 
 
@@ -663,7 +663,7 @@ def test_to_protein_scores_proteins_from_a_wide_precursor(wide_precursor_mdata):
 
     assert protein.var_names.tolist() == ["P1", "P2", "P3", "decoy_P8", "decoy_P9"]
     assert protein.var["decoy"].tolist() == [0, 0, 0, 1, 1]
-    assert protein.var["PEP"].tolist() == pytest.approx([0.01, 0.03, 0.04, 0.04, 0.6])
+    assert protein.var["pep"].tolist() == pytest.approx([0.01, 0.03, 0.04, 0.04, 0.6])
     assert protein.var["q_value"].tolist() == pytest.approx([1 / 2, 1 / 2, 2 / 3, 2 / 3, 1.0])
     assert "count_psm" not in protein.var.columns
 

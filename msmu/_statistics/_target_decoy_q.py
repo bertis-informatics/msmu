@@ -8,13 +8,13 @@ def estimate_q_values(identification_df: pd.DataFrame) -> pd.DataFrame:
     Estimate q-values by target-decoy competition over the rows of one table.
 
     Parameters:
-        identification_df: DataFrame with a 'PEP' column and a 'decoy' column (1 for decoys).
+        identification_df: DataFrame with a 'pep' column and a 'decoy' column (1 for decoys).
 
     Returns:
         A copy of ``identification_df`` with a 'q_value' column for every row, targets and decoys.
     """
     target_decoy = pd.DataFrame(
-        {"PEP": identification_df["PEP"].to_numpy(), "is_decoy": ~_get_target_feature_mask(identification_df)},
+        {"pep": identification_df["pep"].to_numpy(), "is_decoy": ~_get_target_feature_mask(identification_df)},
         index=identification_df.index,
     )
 
@@ -33,7 +33,7 @@ def compute_fdr_q(target_decoy: pd.DataFrame) -> pd.DataFrame:
     Boundaries with no cumulative targets retain an undefined (NaN) q-value.
 
     Parameters:
-        target_decoy: DataFrame with 'PEP' and 'is_decoy' columns.
+        target_decoy: DataFrame with 'pep' and 'is_decoy' columns.
 
     Returns:
         DataFrame with 'is_decoy' and 'q_value' columns in the original row order.
@@ -42,7 +42,7 @@ def compute_fdr_q(target_decoy: pd.DataFrame) -> pd.DataFrame:
 
     groups = (
         target_decoy["is_decoy"].astype(bool)
-        .groupby(target_decoy["PEP"], sort=True, dropna=False, observed=True)
+        .groupby(target_decoy["pep"], sort=True, dropna=False, observed=True)
         .agg(["size", "sum"])
     )
     cum_target = (groups["size"] - groups["sum"]).cumsum()
@@ -51,5 +51,5 @@ def compute_fdr_q(target_decoy: pd.DataFrame) -> pd.DataFrame:
     group_q = fdr.iloc[::-1].cummin().iloc[::-1]
 
     result = target_decoy[["is_decoy"]].copy()
-    result["q_value"] = target_decoy["PEP"].map(group_q)
+    result["q_value"] = target_decoy["pep"].map(group_q)
     return result

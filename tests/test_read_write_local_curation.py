@@ -549,7 +549,7 @@ def test_read_reads_the_current_delpi_output():
     assert columns["intensity"] == "ms2_quantity"
     assert columns["rt_seconds"] == "observed_rt"
     assert (columns["proteins"], columns["engine_protein_group"]) == ("fasta_id", "protein_group")
-    assert "PEP" not in psm.var.columns
+    assert "pep" not in psm.var.columns
 
     X = _dense(psm.X)
     assert int((X != 0).sum()) == raw.filter(pl.col("ms2_quantity") > 0).height

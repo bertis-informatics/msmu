@@ -27,7 +27,7 @@ def _psm_var() -> pd.DataFrame:
             "proteins": ["P1", "P1", "P1", "P1", "decoy_P9"],
             "filename": ["run1", "run1", "run2", "run2", "run1"],
             "charge": [2, 2, 3, 2, 2],
-            "PEP": [0.01, 0.02, 0.03, 0.04, 0.5],
+            "pep": [0.01, 0.02, 0.03, 0.04, 0.5],
             "decoy": [0, 0, 0, 0, 1],
         },
         index=["f0", "f1", "f2", "f3", "f4"],
