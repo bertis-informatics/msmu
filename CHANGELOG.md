@@ -110,6 +110,10 @@ from git tags via setuptools-scm.
   functions (`normalise(mdata, method, modality)` against `correct_batch_effect(mdata, modality,
   method, ...)`), so a positional call was easy to get wrong. `normalise` now takes `modality`
   second. `plot_var` requires `var_column`. Recorded histories replay unchanged.
+- **`correct_batch_effect` names its batch column `batch_key`.** It was `category`, the name
+  `run_de` uses for the condition column it compares, so the same name meant two different
+  columns. **Breaking**: `category=` raises `TypeError`; pass `batch_key=`. Histories recorded
+  with `category` replay, and `to_script` writes `batch_key`.
 - **msmu needs Python 3.13.** apb-catalog, now a required dependency, supports Python 3.13 and
   later only, so on Python 3.12 an installer fell back to msmu 0.4.5 without saying why.
 - **Peptides, protein groups and PTM sites carry the `contaminant` flag.** A peptide is a
