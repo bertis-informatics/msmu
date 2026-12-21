@@ -44,7 +44,7 @@ def test_sparse_rank_scores_equal_the_dense_nan_skipping_scores(rank_method):
 
 def test_ties_go_to_the_lower_pep_and_unobserved_features_are_not_ranked():
     identification_df = pd.DataFrame(
-        {"peptide": ["A", "A", "A", "B"], "PEP": [0.2, 0.1, 0.05, 0.1]}, index=["f0", "f1", "f2", "f3"]
+        {"peptide": ["A", "A", "A", "B"], "pep": [0.2, 0.1, 0.05, 0.1]}, index=["f0", "f1", "f2", "f3"]
     )
     scores = np.array([5.0, 5.0, np.nan, 1.0])
 
@@ -59,7 +59,7 @@ def _tmt_psm_mdata(values: np.ndarray, purity: list[float]) -> MuData:
             "peptide": ["P1"] * values.shape[1],
             "stripped_peptide": ["P1"] * values.shape[1],
             "proteins": ["A"] * values.shape[1],
-            "PEP": np.linspace(0.01, 0.02, values.shape[1]),
+            "pep": np.linspace(0.01, 0.02, values.shape[1]),
             "purity": purity,
         },
         index=[f"f{i}" for i in range(values.shape[1])],

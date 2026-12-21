@@ -1017,7 +1017,7 @@ def feature_rank_scores(quantification, rank_method: str, exclude_columns: Seque
 def rank_within_groups(identification_df: pd.DataFrame, scores: np.ndarray, col_to_groupby: str) -> np.ndarray:
     """Rank features within their group by descending score: 1, 2, 3, ... with no ties.
 
-    A tie in score goes to the lower ``PEP`` when the table has one, then to the feature listed first,
+    A tie in score goes to the lower ``pep`` when the table has one, then to the feature listed first,
     so ``top_n`` keeps exactly ``n`` features of a group that has that many with an observation. A
     feature with no observation is not ranked (``NaN``).
     """
@@ -1025,7 +1025,7 @@ def rank_within_groups(identification_df: pd.DataFrame, scores: np.ndarray, col_
         {
             "group": identification_df[col_to_groupby].to_numpy(),
             "score": scores,
-            "pep": identification_df["PEP"].to_numpy(dtype=float) if "PEP" in identification_df else 0.0,
+            "pep": identification_df["pep"].to_numpy(dtype=float) if "pep" in identification_df else 0.0,
             "position": np.arange(len(identification_df)),
         }
     )
@@ -1041,7 +1041,7 @@ def rank_within_groups(identification_df: pd.DataFrame, scores: np.ndarray, col_
 class FeatureRanker:
     """Ranking methods for selecting top features based on quantification data.
 
-    Each method adds ``rank_score`` and ``rank`` (1 = best in its group, ties broken by ``PEP`` and then
+    Each method adds ``rank_score`` and ``rank`` (1 = best in its group, ties broken by ``pep`` and then
     by order; ``NaN`` for a feature with no observation) to ``identification_df`` and returns it.
     """
 
@@ -1149,11 +1149,11 @@ def _names_a_contaminant(feature_name: str, *, site: bool) -> bool:
     return False
 
 
-# Columns a rollup carries up only when its input has them: without `PEP` there is no score (and
+# Columns a rollup carries up only when its input has them: without `pep` there is no score (and
 # no q-value) to carry, without `count_psm` no count to sum, without `decoy` every row is a target,
 # without `contaminant` nothing is flagged. Every other source column is required.
 OPTIONAL_IDENTIFICATION_SOURCE_COLUMNS: tuple[str, ...] = (
-    "PEP",
+    "pep",
     "count_psm",
     DECOY_COLUMN,
     CONTAMINANT_COLUMN,
@@ -1229,7 +1229,7 @@ class Aggregator:
             "engine_protein_group": ("engine_protein_group", "first"),
             "stripped_peptide": ("stripped_peptide", "first"),
             "count_psm": ("peptide", "count"),
-            "PEP": ("PEP", Scorer.func(score_method)),
+            "pep": ("pep", Scorer.func(score_method)),
             DECOY_COLUMN: (DECOY_COLUMN, "first"),
             CONTAMINANT_COLUMN: (CONTAMINANT_COLUMN, "max"),
         }
@@ -1257,7 +1257,7 @@ class Aggregator:
             # "total_psm": "sum",
             "count_psm": ("count_psm", "sum"),
             "count_stripped_peptide": ("stripped_peptide", "nunique"),
-            "PEP": ("PEP", Scorer.func(score_method)),
+            "pep": ("pep", Scorer.func(score_method)),
             DECOY_COLUMN: (DECOY_COLUMN, "first"),
             # Constant within a group: a group's peptides are all unique to it or all shared.
             "peptide_type": ("peptide_type", "first"),
@@ -1419,7 +1419,7 @@ class Aggregator:
 RUN_COLUMN: str = "filename"
 CHARGE_COLUMN: str = "charge"
 # Score layers that mark a cell of a wide `precursor` modality as an identification.
-IDENTIFICATION_SCORE_LAYERS: tuple[str, ...] = ("q_value", "PEP")
+IDENTIFICATION_SCORE_LAYERS: tuple[str, ...] = ("q_value", "pep")
 
 
 def observed_quantification(quantification_df: "pd.DataFrame | SparseQuant") -> sp.csr_matrix:

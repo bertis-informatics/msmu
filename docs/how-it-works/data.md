@@ -30,7 +30,7 @@ As a general `AnnData` object, each individual modality contains `.X`, `.var`, `
   such as the `psm` of a label-free DDA read, has no quantification: its `.X` is `None` and its
   identifications are in `.var`. `AnnData`'s `.to_df()` raises on it; read `.var`, or
   [`mm.io.to_readable()`](../reference/io/to_readable.md), which returns `.var` alone.
-- `.var` is a `DataFrame` containing metadata of features for each level. As an example, `.var` in `psm` modality (for PSMs or precursors) contains information describing scan number, filename, PEP, q-value, etc., with `filename.scan` as index.
+- `.var` is a `DataFrame` containing metadata of features for each level. As an example, `.var` in `psm` modality (for PSMs or precursors) contains information describing scan number, filename, PEP (`pep`), q-value, etc., with `filename.scan` as index.
 - `.varm` is a dictionary-like structure to store additional per-feature matrices, such as boolean masks for filtering features.
 - `.obs` is a `DataFrame` containing metadata of samples, such as sample name, condition, replicate number, etc., with `filename` or `channel` as index.
 - `.obsm` is a dictionary-like structure to store additional per-sample matrices, such as PCA or UMAP coordinates.
@@ -101,7 +101,7 @@ sums the intensities per peptide and run into a `peptide` modality itself.
     - `mudata`: Data ingested `MuData` object
 - Columns migrated into `mdata["psm"].var`, in one order whatever the engine
     - always: `proteins`, `peptide`(modified), `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant`
-    - when the engine provides them: `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`, `score`, `q_value`
+    - when the engine provides them: `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `pep`, `score`, `q_value`
     - anything else the engine writes: ask for it with `extra_columns`
 - `proteins` holds parsed UniProt accessions in one canonical form across every reader,
   `[decoy_][Cont_]<accession>` (e.g., `P07339`, `Cont_P02769`, `decoy_P07339`), and `contaminant`
@@ -221,7 +221,7 @@ in matrices and `.var` keeps what the runs share:
 | `.obs` / `.var` | runs / precursors (targets and decoys) |
 | `.X` | quantification; dense, `NaN` (not `0`) where the precursor has no value in the run |
 | `.var` columns | `proteins`, `peptide`, `stripped_peptide`, `decoy`, and any other value shared by the runs |
-| `.layers["q_value"]`, `.layers["PEP"]` | identification scores per cell; dense, `NaN` where there is no identification |
+| `.layers["q_value"]`, `.layers["pep"]` | identification scores per cell; dense, `NaN` where there is no identification |
 
 The workflow differs from the long one in two places:
 
@@ -229,7 +229,7 @@ The workflow differs from the long one in two places:
   empties failing cells and removes the precursors left without one; see
   [Filter](filter.md#filtering_cells).
 - **[`to_peptide`](../reference/pp/to_peptide.md) summarizes `precursor` when there is no `psm`.**
-  The peptide `PEP` is the best value of the `PEP` layer over the peptide's precursors and runs,
+  The peptide `pep` is the best value of the `pep` layer over the peptide's precursors and runs,
   and q-values follow when decoys are present. A precursor is not a PSM, so `count_psm` is not
   produced; the precursors and runs are counted as from a DIA `psm` modality.
 

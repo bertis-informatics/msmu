@@ -25,7 +25,7 @@ PRECURSOR_COMMON_COLUMNS = [
     "contaminant",
     "decoy",
 ]
-SCORE_COLUMNS = ["q_value", "PEP"]
+SCORE_COLUMNS = ["q_value", "pep"]
 FLOAT32_RELATIVE_TOLERANCE = 1e-6
 
 
@@ -95,7 +95,7 @@ def _assert_same_quantification(wide_modality: AnnData, long_modality: AnnData) 
     np.testing.assert_allclose(wide_values, long_values, rtol=FLOAT32_RELATIVE_TOLERANCE, equal_nan=True)
 
 
-@pytest.mark.parametrize("score_column, threshold", [("q_value", 0.005), ("PEP", 0.01)])
+@pytest.mark.parametrize("score_column, threshold", [("q_value", 0.005), ("pep", 0.01)])
 def test_wide_precursor_rolls_up_to_the_long_psm_quantification_and_scores(score_column, threshold):
     long_mdata = mm.read(str(DIANN_REPORT), software="diann")
     wide_mdata = _convert_long_psm_to_wide_precursor(long_mdata)

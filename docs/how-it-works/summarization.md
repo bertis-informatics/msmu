@@ -157,7 +157,7 @@ and returns
 
 This step aggregates PSMs and their quantification values by `peptide` (non-redundant modified peptide).
 Peptide-level PEP is calculated with `best_pep` method by default and peptide-level q-values are computed using a conservative approach when decoy features are present.
-For a `precursor` modality the scores are read from its `PEP` layer: the best value over the peptide's precursors and runs.
+For a `precursor` modality the scores are read from its `pep` layer: the best value over the peptide's precursors and runs.
 
 For quantification aggregation, the method follows [the default](#the_default) (`robust` for label-free log2 data) unless `agg_method` names one, and an optional `top_n` argument can be used to restrict aggregation using top N (e.g., top 3) features within each peptide. Feature ranking is based on `median_intensity` unless specified otherwise. The features a matrix rollup works on at this level are described below.
 
@@ -175,7 +175,7 @@ In TMT studies, PSMs with low precursor isolation purity may be excluded prior t
 
 Note that filtering by `top_n` or `purity_threshold` affects quantification aggregation only and does not modify identification feature aggregation.
 
-`top_n` ranks the features that pass `purity_threshold`, so a masked PSM never takes a place. Features tied in score are ordered by `PEP` (lower first) and then by their order in the table, so each group keeps exactly `n` features when it has that many observed; a feature with no observed value is not ranked.
+`top_n` ranks the features that pass `purity_threshold`, so a masked PSM never takes a place. Features tied in score are ordered by `pep` (lower first) and then by their order in the table, so each group keeps exactly `n` features when it has that many observed; a feature with no observed value is not ranked.
 
 ```python
 mdata = mm.pp.to_peptide(
@@ -214,7 +214,7 @@ the protein `.var` carries `peptide_type`, so a kept result is reduced to the un
 q-values are estimated over the rows returned. [`adjust_ptm_by_protein`](../reference/pp/adjust_ptm_by_protein.md)
 and `select_repr_protein` expect rows of unique peptides, so filter a kept result before them.
 
-As in peptide-level aggregation, protein group level `PEP` and `q-value` are computed when possible.
+As in peptide-level aggregation, protein group level `pep` and `q_value` are computed when possible.
 
 By default every unique peptide of a protein group contributes to quantification. Set `top_n` (e.g., `top_n=3`, ranked by `median_intensity`) to restrict the rollup to the top-ranked peptides; note that the ranking skips missing values, so it favors peptides observed in few samples.
 

@@ -95,6 +95,12 @@ from git tags via setuptools-scm.
   together instead of one at a time. Results are unchanged (to 1e-7). On a DIA experiment of 9 runs
   and 139,205 peptides, `to_peptide` went from 68 s to 10 s and `to_protein` from 46 s to 6 s
   (`median`: 5.4 s and 4.5 s).
+- **The posterior error probability is `pep`.** Readers, `to_peptide`, `to_protein` and `to_ptm`
+  write the `.var` column `pep` (and a wide `precursor` modality's layer `pep`) where they wrote
+  `PEP`, so every column msmu writes is lower case. **Breaking** for code that reads
+  `var["PEP"]` or filters on `column="PEP"`. `read_h5mu` reads a file written earlier with `pep`
+  and warns, and a recorded `filter(column="PEP")` replays on `pep`. A vendor's own `PEP` column is
+  refused as an `extra_columns` entry, as msmu already writes it as `pep`.
 - **Arguments after the data are keyword-only.** Every public `pp`, `tl`, `io`, `pl` and `utils`
   function takes its data positionally (`mdata`, the `modality`, a second object or file such as
   `global_mdata`, `quant_data`, `mzml_paths` or `filename`) and everything else by name:
