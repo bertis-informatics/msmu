@@ -15,6 +15,7 @@ from .._core._provenance import log_provenance
 def corr(
     mdata: MuData,
     modality: str,
+    *,
     layer: str | None = None,
     method: Literal["pearson", "spearman", "kendall"] = "pearson",
 ) -> MuData:

@@ -30,6 +30,7 @@ MIN_BATCHES_FOR_SCALE_RESTORE: int = 2
 def correct_batch_effect(
     mdata: md.MuData,
     modality: str,
+    *,
     method: Literal["gis", "median_center", "combat", "continuous"],
     category: str,
     layer: str | None = None,

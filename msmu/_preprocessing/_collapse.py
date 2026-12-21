@@ -48,6 +48,7 @@ _AGG_FUNCTIONS = {
 @log_provenance
 def collapse_obs(
     mdata: md.MuData,
+    *,
     sample_key: str,
     agg_method: Literal["sum", "max", "median", "mean"] = "sum",
     layer: str | None = None,

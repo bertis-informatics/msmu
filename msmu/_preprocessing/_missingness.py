@@ -38,6 +38,7 @@ def _observed_levels(groups: pd.Series) -> list:
 def calculate_missingness(
     mdata: md.MuData,
     modality: str,
+    *,
     group_obs: str | None = None,
 ) -> md.MuData:
     """Count missing values per feature and record the counts in ``.var``.

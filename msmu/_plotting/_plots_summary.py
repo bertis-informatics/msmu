@@ -108,6 +108,7 @@ def _build_upset_figure(
 def plot_id(
     mdata: md.MuData,
     modality: str,
+    *,
     layer: str | None = None,
     groupby: str | None = None,
     colorby: str | None = None,
@@ -199,6 +200,7 @@ def plot_id(
 def plot_upset(
     mdata: md.MuData,
     modality: str = "protein",
+    *,
     layer: str | None = None,
     subset: str | None = None,
     subset_column: str | None = None,

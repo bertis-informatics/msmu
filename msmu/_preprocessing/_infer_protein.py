@@ -46,6 +46,7 @@ class Mapping(TypedDict):
 @log_provenance
 def infer_protein(
     mdata: md.MuData,
+    *,
     method: InferenceMethod = "parsimony",
     modality: str | None = None,
     protein_colname: str | None = None,

@@ -26,6 +26,7 @@ logger = get_logger(__name__)
 def log2_transform(
     mdata: md.MuData,
     modality: str,
+    *,
     layer: str | None = None,
 ) -> md.MuData:
     """
@@ -63,6 +64,7 @@ def log2_transform(
 def scale_data(
     mdata: md.MuData,
     modality: str,
+    *,
     layer: str | None = None,
 ) -> md.MuData:
     """
@@ -110,8 +112,9 @@ def scale_data(
 @log_provenance
 def normalise(
     mdata: md.MuData,
-    method: NormalisationMethod,
     modality: str,
+    *,
+    method: NormalisationMethod,
     layer: str | None = None,
     group_obs: str | None = None,
     group_var: str | None = None,
@@ -389,8 +392,9 @@ def _warn_on_weakly_shared_pairs(
 
 def normalize(
     mdata: md.MuData,
-    method: NormalisationMethod,
     modality: str,
+    *,
+    method: NormalisationMethod,
     layer: str | None = None,
     group_obs: str | None = None,
     group_var: str | None = None,
@@ -562,6 +566,7 @@ def _read_global_mdata(global_mdata: md.MuData | str | PathLike[str]) -> md.MuDa
 def adjust_ptm_by_protein(
     mdata: md.MuData,
     global_mdata: md.MuData | str | PathLike[str],
+    *,
     modality: str = "phospho_site",
     layer: str | None = None,
     method: PTMAdjustmentMethod = "ratio",

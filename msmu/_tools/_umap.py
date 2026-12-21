@@ -19,6 +19,7 @@ from .._core._provenance import log_provenance
 def umap(
     mdata: MuData,
     modality: str,
+    *,
     layer: str | None = None,
     n_components: int = 2,
     n_neighbors: int | None = 15,
