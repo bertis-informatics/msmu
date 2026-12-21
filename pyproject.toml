@@ -11,7 +11,7 @@ authors = [
 license = {file = "LICENSE"}
 description = "BERTIS LC-MS/MS analysis library through MuData"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 keywords = ["LC-MS/MS", "Proteomics", "Protein", "Peptide", "Mass Spectrometry"]
 dynamic = ["version"]
 dependencies = [

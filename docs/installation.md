@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Python 3.12 or newer
+- Python 3.13 or newer
 - A separate virtual environment for your analysis
 
 Runtime dependencies are installed automatically, including `anndata` / `mudata`,
@@ -54,7 +54,7 @@ in the notebook's working directory. See the plot display requirements below bef
 ## Development checkout
 
 To use the APIs described in the `dev` branch, install that branch explicitly.
-Activate a Python >=3.12 virtual environment first, then run:
+Activate a Python >=3.13 virtual environment first, then run:
 
 ```bash
 git clone --branch dev https://github.com/bertis-informatics/msmu.git

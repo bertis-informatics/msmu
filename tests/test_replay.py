@@ -583,3 +583,24 @@ def test_read_history_replays(tmp_path):
     namespace = {}
     exec(mm.pv.to_script(history, verify=True), namespace)
     assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+@pytest.mark.parametrize(
+    ("recorded", "expected"),
+    [
+        ({"group_obs": None, "group_var": None, "batch_key": "batch", "fraction_key": None, "fraction": False},
+         {"group_obs": "batch", "group_var": None}),
+        ({"group_obs": None, "group_var": None, "batch_key": None, "fraction_key": "file", "fraction": False},
+         {"group_obs": None, "group_var": "file"}),
+        ({"group_obs": None, "group_var": None, "batch_key": None, "fraction_key": None, "fraction": True},
+         {"group_obs": None, "group_var": "filename"}),
+        ({"group_obs": "g", "group_var": "v", "batch_key": None, "fraction_key": None, "fraction": False},
+         {"group_obs": "g", "group_var": "v"}),
+    ],
+)
+def test_normalise_history_recorded_before_0_5_replays_with_the_current_names(recorded, expected):
+    from msmu._core._replay import _upgrade_removed_normalise_arguments
+
+    _upgrade_removed_normalise_arguments(recorded)
+
+    assert recorded == expected
