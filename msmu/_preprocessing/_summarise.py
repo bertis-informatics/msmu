@@ -63,7 +63,7 @@ PRECURSOR_KEY_SEPARATOR: str = "\x1f"
 PSM_MODALITY: str = "psm"
 PRECURSOR_MODALITY: str = "precursor"
 # Name of the posterior error probability, as a `.var` column (`psm`) or as a layer (`precursor`).
-PEP_COLUMN: str = "PEP"
+PEP_COLUMN: str = "pep"
 # `.uns` key under which earlier msmu versions saved a modality's decoys as a separate table.
 LEGACY_DECOY_TABLE_KEY: str = "decoy"
 # q-value under which the rollups report how many targets are identified.
@@ -92,9 +92,9 @@ def to_peptide(
     q-values are calculated from the targets and decoys together. Without decoys no q-values are
     calculated.
 
-    A `precursor` source keeps its identification scores per run in layers. The peptide `PEP` is the
-    best value of the `PEP` layer over the peptide's precursors and runs, and q-values are calculated
-    from it as for `psm`. Without a `PEP` layer only the quantification is summarized. `count_psm` is
+    A `precursor` source keeps its identification scores per run in layers. The peptide `pep` is the
+    best value of the `pep` layer over the peptide's precursors and runs, and q-values are calculated
+    from it as for `psm`. Without a `pep` layer only the quantification is summarized. `count_psm` is
     not produced.
 
     Evidence is counted in `.var`: `count_psm` (DDA and TMT `psm` only; a DIA row is one run's
@@ -398,7 +398,7 @@ def _add_q_values(
             logger.warning("Decoy data not found. Skipping q-value calculation.")
         return identification_df
     if PEP_COLUMN not in identification_df.columns:
-        logger.warning("PEP column not found. Skipping q-value calculation.")
+        logger.warning("pep column not found. Skipping q-value calculation.")
         return identification_df
 
     identification_with_q = estimate_q_values(identification_df)

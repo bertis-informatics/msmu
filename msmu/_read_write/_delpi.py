@@ -38,7 +38,7 @@ class DelpiReader(SearchResultReader):
 
         self._feature_rename_dict = {
             "is_decoy": "decoy",
-            "posterior_error": "PEP",
+            "posterior_error": "pep",
             "global_precursor_q_value": "q_value",
             "precursor_charge": "charge",
             "run_name": "filename",
@@ -48,7 +48,7 @@ class DelpiReader(SearchResultReader):
             "sequence_length": "peptide_length",
         }
 
-        self.used_feature_cols.extend(["PEP", "q_value", "score", "contaminant"])
+        self.used_feature_cols.extend(["pep", "q_value", "score", "contaminant"])
 
         # self.used_feature_cols.remove("scan_num")
 
@@ -114,7 +114,7 @@ class DelpiReader(SearchResultReader):
             pl.col("frame_num"),  # -> scan_num
             pl.col("precursor_charge"),  # -> charge
             pl.col("sequence_length"),  # -> peptide_length
-            pl.col("posterior_error"),  # -> PEP
+            pl.col("posterior_error"),  # -> pep
             pl.col("global_precursor_q_value"),  # -> q_value
             pl.col("score"),
             pl.col("is_decoy"),  # -> decoy

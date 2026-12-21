@@ -4,7 +4,7 @@ A document here is in apb2's rule schema, so it can be contributed upstream unch
 msmu reads it itself. What its names mean needs no catalog: apb2's schema fixes the names of the
 computed columns (``ProForma_peptidoform``, ``ProForma_peptide``, ``ProForma_ion``, ``apb_Decoy``,
 ``apb_Contaminant``), a column's ``roles`` say whether it holds the protein accessions or the
-quantity, and the columns msmu reads beyond those (``rt``, ``PEP``, ``q_value``, ``scan_num``,
+quantity, and the columns msmu reads beyond those (``rt``, ``pep``, ``q_value``, ``scan_num``,
 ``missed_cleavages``, ``score``, ``expmass``, ``calcmass``; ``log10_PEP`` for a PEP written as its
 log10) are declared under msmu's own names. The first documents are Sage's: ``results.sage.tsv``, a
 PSM table (one row per run and scan), and ``tmt.tsv``, its reporter-ion quantity per PSM and

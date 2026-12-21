@@ -49,7 +49,7 @@ class DiannReader(SearchResultReader):
                 "rt",
                 "decoy",
                 "contaminant",
-                "PEP",
+                "pep",
                 "q_value",
             ]
         )
@@ -150,7 +150,7 @@ class DiannReader(SearchResultReader):
                 - pl.col("Stripped.Sequence").str.count_matches("[KR]P")
             ).cast(pl.Int64).alias("missed_cleavages"),
             pl.col("Stripped.Sequence").str.len_chars().cast(pl.Int64).alias("peptide_length"),
-            pl.col("PEP"),
+            pl.col("PEP").alias("pep"),
             pl.col("Modified.Sequence"),  # -> peptide
             pl.col("Stripped.Sequence"),  # -> stripped_peptide
             pl.col("Run"),  # -> filename

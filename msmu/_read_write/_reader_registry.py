@@ -78,7 +78,7 @@ def read(
     PSM table (run x scan) is indexed `run.scan`, a precursor table (run x peptidoform x charge)
     `run.peptidecharge`. `.var` has the same columns whatever the software: `proteins`, `peptide`,
     `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy` and `contaminant` always,
-    then `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `PEP`,
+    then `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `pep`,
     `score`, `q_value` when the rule names a source for them (`extra_columns` carries anything
     else). `q_value` is the run-specific q-value when the table has one (DIA-NN's `Q.Value`,
     Spectronaut's `EG.Qvalue`), else the experiment-wide or library one; DIA-NN's `Global.Q.Value`
@@ -99,7 +99,7 @@ def read(
         version: The software version, when the header alone cannot tell the rule variants apart.
         extra_columns: Vendor columns to carry into `.var` under their own names, beyond the
             curated ones (for example `["Precursor.Mz", "Proteotypic"]`). A column the reader
-            already writes, such as `PEP`, is refused, and so is a name msmu reads accessions from
+            already writes, such as `pep`, is refused, and so is a name msmu reads accessions from
             (`protein_group`); a `/` in a name becomes `_`.
 
     Returns:
@@ -526,9 +526,43 @@ def read_h5mu(h5mu_file: str | Path) -> md.MuData:
 
     Returns:
         A `MuData` object.
+
+    Notes:
+        A file written before msmu 0.5 names the posterior error probability `PEP`; it is read as
+        `pep`, in `.var` and in the layers, and a warning names the modalities renamed.
     """
     mdata = md.read_h5mu(h5mu_file)
+    renamed = _rename_legacy_pep(mdata)
+    if renamed:
+        logger.warning(
+            "Renamed 'PEP' to '%s' in %s: msmu 0.5 writes the posterior error probability in lower case. "
+            "The next step records this as a change outside the workflow stored in the file.",
+            PEP_NAME,
+            ", ".join(renamed),
+        )
     return mdata
+
+
+# The posterior error probability, as `.var` column and layer, and its name before msmu 0.5.
+PEP_NAME = "pep"
+LEGACY_PEP_NAME = "PEP"
+
+
+def _rename_legacy_pep(mdata: md.MuData) -> list[str]:
+    """Rename the pre-0.5 `PEP` column and layer of every modality to `pep`; return the modalities renamed."""
+    renamed = []
+    for name, adata in mdata.mod.items():
+        changed = False
+        if LEGACY_PEP_NAME in adata.var.columns and PEP_NAME not in adata.var.columns:
+            adata.var = adata.var.rename(columns={LEGACY_PEP_NAME: PEP_NAME})
+            changed = True
+        if LEGACY_PEP_NAME in adata.layers and PEP_NAME not in adata.layers:
+            adata.layers[PEP_NAME] = adata.layers[LEGACY_PEP_NAME]
+            del adata.layers[LEGACY_PEP_NAME]
+            changed = True
+        if changed:
+            renamed.append(name)
+    return renamed
 
 
 #######################################################################
