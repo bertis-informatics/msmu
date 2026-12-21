@@ -137,7 +137,7 @@ def _protein_mdata_without_quantification() -> MuData:
         lambda m: mm.pp.log2_transform(m, modality="protein"),
         lambda m: mm.pp.normalize(m, modality="protein", method="median"),
         lambda m: mm.pp.scale_data(m, modality="protein"),
-        lambda m: mm.pp.correct_batch_effect(m, modality="protein", method="median_center", category="batch"),
+        lambda m: mm.pp.correct_batch_effect(m, modality="protein", method="median_center", batch_key="batch"),
         lambda m: mm.pp.calculate_missingness(m, modality="protein"),
         lambda m: mm.pp.collapse_obs(m, sample_key="condition"),
         lambda m: mm.tl.pca(m, modality="protein"),

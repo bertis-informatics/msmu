@@ -257,6 +257,9 @@ def _plan(history, sources, verify, *, check_files=True):
             parameters.setdefault("method", "parsimony")  # Histories recorded before method.
         if func.__name__ in ("normalise", "normalize"):
             _upgrade_removed_normalise_arguments(parameters)
+        if func.__name__ == "correct_batch_effect" and "category" in parameters:
+            # Histories recorded before 0.5 named the batch column category.
+            parameters["batch_key"] = parameters.pop("category")
         signature = inspect.signature(func)
         unknown = parameters.keys() - signature.parameters.keys()
         missing = signature.parameters.keys() - parameters.keys()
