@@ -183,6 +183,25 @@ MAX_PLAUSIBLE_LOG2_INTENSITY: float = 64.0
 MIN_COMPARABLE_OBSERVATION_COUNT: int = 2
 
 
+def _observed_maximum(matrix) -> float:
+    """Largest observed value of a quantification matrix, ``NaN`` when nothing is observed."""
+    if isinstance(matrix, SparseQuant):
+        matrix = matrix.matrix
+    # Only the stored values matter here, so a sparse matrix is never densified.
+    values = np.asarray(matrix.data, dtype=float) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
+    if values.size == 0 or np.all(np.isnan(values)):
+        return float("nan")
+    return float(np.nanmax(values))
+
+
+def looks_like_linear_intensity(matrix) -> bool:
+    """Whether a matrix's values are too large to be log2 intensities (a heuristic)."""
+    if matrix is None:
+        return False
+    observed_maximum = _observed_maximum(matrix)
+    return bool(np.isfinite(observed_maximum) and observed_maximum > MAX_PLAUSIBLE_LOG2_INTENSITY)
+
+
 def warn_if_not_log_scale(matrix, context: str) -> None:
     """Warn when a matrix headed for an additive rollup still looks like linear intensities.
 
@@ -193,14 +212,7 @@ def warn_if_not_log_scale(matrix, context: str) -> None:
     """
     if matrix is None:
         return
-    if isinstance(matrix, SparseQuant):
-        matrix = matrix.matrix
-    # Only the stored values matter here, so a sparse matrix is never densified.
-    values = np.asarray(matrix.data, dtype=float) if is_sparse(matrix) else np.asarray(matrix, dtype=float)
-    if values.size == 0:
-        return
-
-    observed_maximum = np.nanmax(values) if np.any(~np.isnan(values)) else np.nan
+    observed_maximum = _observed_maximum(matrix)
     if np.isfinite(observed_maximum) and observed_maximum > MAX_PLAUSIBLE_LOG2_INTENSITY:
         logger.warning(
             "%s: values reach %.3g, which looks like linear intensity rather than log2. "
@@ -245,12 +257,13 @@ def _comparable_sample_mask(comparable_observed_mask: np.ndarray) -> np.ndarray:
         boolean ``(n_samples,)`` mask of the samples whose estimates are comparable to each other.
     """
     number_of_features, number_of_samples = comparable_observed_mask.shape
-    feature_indices, sample_indices = np.nonzero(comparable_observed_mask)
-
-    linked_sample_mask = np.zeros(number_of_samples, dtype=bool)
-    linked_sample_mask[sample_indices] = True
+    linked_sample_mask = comparable_observed_mask.any(axis=0)
     if not linked_sample_mask.any():
         return linked_sample_mask
+    # The usual case needs no graph: one feature observed in every linked sample links them all.
+    if (comparable_observed_mask.sum(axis=1) == linked_sample_mask.sum()).any():
+        return linked_sample_mask
+    feature_indices, sample_indices = np.nonzero(comparable_observed_mask)
 
     # Bipartite graph over feature nodes ``0..n_features-1`` and sample nodes after them; one edge
     # per observed cell, so the cost is linear in the observed cells rather than quadratic in samples.
@@ -415,6 +428,9 @@ HUBER_MAX_ITERATIONS: int = 20
 HUBER_CONVERGENCE_TOLERANCE: float = 1e-4
 # Consistency factor that turns the median absolute residual into a normal-scale standard deviation.
 MAD_NORMAL_CONSISTENCY: float = 0.6745
+# Largest feature-by-sample block whose weights are held as a dense matrix in the least-squares
+# step (8 MB of float64); larger blocks keep them sparse.
+MAX_DENSE_CROSS_CELL_COUNT: int = 1_000_000
 
 
 def _fit_additive_model(
@@ -434,9 +450,15 @@ def _fit_additive_model(
     feature_total = np.bincount(feature_index, weights=weights * values, minlength=number_of_features)
     sample_total = np.bincount(sample_index, weights=weights * values, minlength=number_of_samples)
 
-    cross = sp.csr_matrix((weights, (feature_index, sample_index)), shape=shape)
-    inverse_feature_weight = sp.diags(1.0 / feature_weight)
-    reduced_system = np.diag(sample_weight) - (cross.T @ inverse_feature_weight @ cross).toarray()
+    if number_of_features * number_of_samples <= MAX_DENSE_CROSS_CELL_COUNT:
+        # Most blocks are a handful of features by the samples; building sparse matrices for each of
+        # them costs far more than the arithmetic.
+        cross = np.zeros(shape)
+        cross[feature_index, sample_index] = weights
+        reduced_system = np.diag(sample_weight) - cross.T @ (cross / feature_weight[:, None])
+    else:
+        cross = sp.csr_matrix((weights, (feature_index, sample_index)), shape=shape)
+        reduced_system = np.diag(sample_weight) - (cross.T @ sp.diags(1.0 / feature_weight) @ cross).toarray()
     reduced_rhs = sample_total - cross.T @ (feature_total / feature_weight)
     sample_effects = np.linalg.lstsq(reduced_system, reduced_rhs, rcond=None)[0]
     feature_effects = (feature_total - cross @ sample_effects) / feature_weight

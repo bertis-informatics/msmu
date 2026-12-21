@@ -133,11 +133,11 @@ def test_pooling_reports_a_doubly_modified_peptidoform_under_both_of_its_sites()
     assert sorted(result["phospho_site"].var_names) == ["P1|S5", "P1|S8"]
 
 
-def test_median_polish_is_the_default_rollup():
-    """It models a per-peptidoform effect, so a site's value does not move when the set of
-    peptidoforms supporting it changes between samples. For a single-peptidoform site it is
-    identical to median, which is the majority case -- so the default costs nothing there."""
-    assert inspect.signature(mm.pp.to_ptm).parameters["agg_method"].default == "median_polish"
+def test_the_default_rollup_is_chosen_from_the_data():
+    """The default models a per-peptidoform effect, so a site's value does not move when the set of
+    peptidoforms supporting it changes between samples: `robust` for label-free data, and
+    `median_polish` as before for TMT (see `test_preprocessing_default_rollup`)."""
+    assert inspect.signature(mm.pp.to_ptm).parameters["agg_method"].default is None
 
 
 # Two peptidoforms of the same site P1|S5: the tryptic form and its missed-cleavage form.
