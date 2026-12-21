@@ -35,13 +35,14 @@ mdata = mm.pp.infer_protein(mdata)
 
 When the search engine reported protein groups and the reader carried them as
 `.var["engine_protein_group"]` (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`, FragPipe
-`Protein`; see [Data](data.md)), `method="engine"` takes them as they are instead of inferring:
+`Protein`; see [Data](data.md)), `method="engine"` takes them instead of inferring:
 
 ```python
 mdata = mm.pp.infer_protein(mdata, method="engine")
 ```
 
-No accession is removed and no groups are merged; the engine's string becomes `protein_group`.
+No accession is removed and no groups are merged. The engine's group becomes `protein_group`,
+written as parsimony writes a group: its members joined by `,` (DIA-NN's `P1;P2` becomes `P1,P2`).
 This is the route for a DIA-NN report without decoys, where the identification q-values cannot be
 estimated but the engine's groups can still be used. Sage and DelPi report no protein groups.
 
@@ -73,8 +74,9 @@ The rule reads the group strings alone, so it gives the same answer whoever made
 A `MuData` with:
 
 - `mdata["peptide"].var["protein_group"]`: the protein group. Under parsimony `,` joins the members
-  of one group (`A,B`) and `;` separates the groups a shared peptide belongs to (`A,B;C`); under
-  `method="engine"` it is the engine's own string.
+  of one group (`A,B`) and `;` separates the groups a shared peptide belongs to (`A,B;C`). Under
+  `method="engine"` a protein group is written the same way; a group the engine wrote for shared
+  peptides (`P1;P2` beside `P1`) keeps its `;`.
 - `mdata["peptide"].var["peptide_type"]`: `unique` or `shared`, by the rule above.
   [`to_protein`](../reference/pp/to_protein.md) rolls up the unique peptides by default, every
   group with `shared_peptide="keep"`.

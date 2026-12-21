@@ -162,19 +162,20 @@ def test_infer_protein_engine_keeps_the_engine_groups_and_classifies_them():
     out = infer_protein(mdata, method="engine")
 
     var = out.mod["peptide"].var
-    assert var["protein_group"].tolist() == ["P1", "P1;P2", "P3;P4", "decoy_P1"]
+    # A protein group's members are joined by "," as parsimony joins them; the shared peptides' group keeps ";".
+    assert var["protein_group"].tolist() == ["P1", "P1;P2", "P3,P4", "decoy_P1"]
     assert var["peptide_type"].tolist() == ["unique", "shared", "unique", "unique"]
     assert out.uns["peptide_map"].set_index("peptide")["protein_group"].to_dict() == {
         "pep1": "P1",
         "pep2": "P1;P2",
-        "pep3": "P3;P4",
+        "pep3": "P3,P4",
     }
     # Every accession with its protein group. P1;P2 is the shared peptides' group, so it is not a
     # group of P1, and P2, with no group of its own, has no row.
     assert list(zip(out.uns["protein_map"]["initial_protein"], out.uns["protein_map"]["protein_group"])) == [
         ("P1", "P1"),
-        ("P3", "P3;P4"),
-        ("P4", "P3;P4"),
+        ("P3", "P3,P4"),
+        ("P4", "P3,P4"),
     ]
 
 
@@ -187,10 +188,10 @@ def test_infer_protein_engine_lists_an_accession_with_every_group_that_contains_
     protein_map = infer_protein(mdata, method="engine").uns["protein_map"]
 
     assert list(zip(protein_map["initial_protein"], protein_map["protein_group"])) == [
-        ("P1", "P1;P2"),
-        ("P2", "P1;P2"),
-        ("P2", "P2;P3"),
-        ("P3", "P2;P3"),
+        ("P1", "P1,P2"),
+        ("P2", "P1,P2"),
+        ("P2", "P2,P3"),
+        ("P3", "P2,P3"),
     ]
 
 
@@ -251,7 +252,10 @@ def test_infer_protein_on_the_tutorial_report_keeps_the_parsimony_types_and_the_
     assert parsimony["peptide_type"].tolist() == former_rule.tolist()
 
     engine = mm.pp.infer_protein(mdata, method="engine").mod["peptide"].var
-    assert engine["protein_group"].tolist() == engine["engine_protein_group"].tolist()
+    # The engine's groups, with "," between the members of a protein group.
+    shared = engine["peptide_type"] == "shared"
+    assert engine.loc[~shared, "protein_group"].tolist() == engine.loc[~shared, "engine_protein_group"].str.replace(";", ",").tolist()
+    assert engine.loc[shared, "protein_group"].tolist() == engine.loc[shared, "engine_protein_group"].tolist()
     assert set(engine["peptide_type"]) <= {"unique", "shared"}
 
 
