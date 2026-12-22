@@ -30,9 +30,10 @@ from git tags via setuptools-scm.
 
 ### Changed
 
-- **Rollups default to `robust` for label-free data.** `agg_method=None` chooses `robust` for
-  label-free log2 data of two or more samples and `median` otherwise; TMT keeps `median`
-  (`median_polish` in `to_ptm`). **Breaking**: pass `agg_method="median"` for the earlier result.
+- **Rollups default to `robust`.** `agg_method=None` chooses `robust` for log2 data of two or
+  more samples, label-free or TMT, and `median` for linear intensities or a single sample.
+  **Breaking**: pass `agg_method="median"` (`"median_polish"` in `to_ptm` for TMT) for the earlier
+  result.
 - **The posterior error probability is `pep`**, not `PEP`. **Breaking** for `var["PEP"]` and
   `filter(column="PEP")`; `read_h5mu` renames it in older files and recorded histories replay.
 - **Arguments after the data are keyword-only.** **Breaking** for positional calls, which raise

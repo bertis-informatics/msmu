@@ -116,7 +116,7 @@ def to_peptide(
     Parameters:
         mdata: `MuData` object containing PSM-level data (`psm`) or wide precursor-level data (`precursor`).
         layer: Layer to use for quantification aggregation. If `None`, the default layer (`.X`) will be used. Defaults to `None`.
-        agg_method: Aggregation method for quantification to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"robust"`. Defaults to `None`: `"robust"` for label-free log2 quantification of two or more samples, and `"median"` otherwise (values that look like linear intensities, a single sample, TMT); the method used is logged. The column-wise reductions combine each sample's values independently. The matrix rollups fit a response factor per feature, so a peptide's value does not jump when the features observed change between samples. Features are built for the computation only: for label-free PSMs, one per peptide and charge (the median of its PSMs in each run); for TMT PSMs, each PSM, rolled up within its plex only -- align the plexes afterwards, e.g. with [`correct_batch_effect`][msmu.pp.correct_batch_effect]; for a wide `precursor` modality, each precursor. They assume log2 quantification (apply [`log2_transform`][msmu.pp.log2_transform] first).
+        agg_method: Aggregation method for quantification to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"robust"`. Defaults to `None`: `"robust"` for log2 quantification of two or more samples, and `"median"` for values that look like linear intensities or a single sample; the method used is logged. The column-wise reductions combine each sample's values independently. The matrix rollups fit a response factor per feature, so a peptide's value does not jump when the features observed change between samples. Features are built for the computation only: for label-free PSMs, one per peptide and charge (the median of its PSMs in each run); for TMT PSMs, each PSM, rolled up within its plex only -- align the plexes afterwards, e.g. with [`correct_batch_effect`][msmu.pp.correct_batch_effect]; for a wide `precursor` modality, each precursor. They assume log2 quantification (apply [`log2_transform`][msmu.pp.log2_transform] first).
         purity_threshold: Purity threshold for TMT data quantification aggregation (does not filter out features). If `None`, no filtering is applied. Defaults to `0.7`.
         top_n: Number of top features to consider for summarization. If `None`, all features are used. Defaults to `None`.
         rank_method: Method to rank features when selecting `top_n`. Defaults to `"median_intensity"`.
@@ -166,7 +166,6 @@ def to_peptide(
     if agg_method is None:
         agg_method = _default_agg_method(
             quantification_df,
-            label=source_status.label,
             sample_count=adata_to_summarise.n_obs,
             context="to_peptide",
         )
@@ -445,7 +444,7 @@ def to_protein(
     Parameters:
         mdata: `MuData` object containing Peptide-level data.
         layer: Layer to use for quantification aggregation. If `None`, the default layer (`.X`) will be used. Defaults to `None`.
-        agg_method: Aggregation method to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"robust"`. Defaults to `None`: `"robust"` for label-free log2 quantification of two or more samples, and `"median"` otherwise (values that look like linear intensities, a single sample, TMT); the method used is logged. `"median_polish"` applies Tukey's median polish per protein group, `"directlfq"` the DirectLFQ rollup, and `"robust"` the robust summarization of Sticker et al. (2020), a Huber M-estimation of the same additive model (robust to peptides seen in one condition only, e.g. a bait); all three assume the quantification is in log2 space (apply [`log2_transform`][msmu.pp.log2_transform] first).
+        agg_method: Aggregation method to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"robust"`. Defaults to `None`: `"robust"` for log2 quantification of two or more samples, and `"median"` for values that look like linear intensities or a single sample; the method used is logged. `"median_polish"` applies Tukey's median polish per protein group, `"directlfq"` the DirectLFQ rollup, and `"robust"` the robust summarization of Sticker et al. (2020), a Huber M-estimation of the same additive model (robust to peptides seen in one condition only, e.g. a bait); all three assume the quantification is in log2 space (apply [`log2_transform`][msmu.pp.log2_transform] first).
         top_n: Number of top peptides to consider for summarization. If `None`, all peptides are used. Defaults to `None`.
         rank_method: Method to rank features when selecting `top_n`. Defaults to `"median_intensity"`.
         calculate_q: Whether to calculate q-values. Defaults to `True`.
@@ -495,7 +494,6 @@ def to_protein(
     if agg_method is None:
         agg_method = _default_agg_method(
             quantification_df,
-            label=_study_label(mdata, "peptide"),
             sample_count=adata_to_summarise.n_obs,
             context="to_protein",
         )
@@ -585,7 +583,7 @@ def to_ptm(
             (MaxQuant), ``["S[167]", "T[181]", "Y[243]"]`` (FragPipe, which writes the modified
             residue's total mass). If nothing matches, the error lists the tags the data contains.
         layer: Layer to use for quantification aggregation. If `None`, the default layer (`.X`) will be used. Defaults to `None`.
-        agg_method: Aggregation method to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"robust"`. Defaults to `None`: `"robust"` for label-free log2 quantification of two or more samples, `"median_polish"` for TMT, and `"median"` for values that look like linear intensities or a single sample; the method used is logged. The matrix rollups model a per-peptidoform effect and so are not perturbed when the set of peptidoforms supporting a site changes between samples; for a site backed by a single peptidoform they are identical to `"median"`. A sample whose peptidoforms are all observed in that sample alone cannot be compared with the others and is left `NaN`. `"median_polish"` applies Tukey's median polish per group, `"directlfq"` the DirectLFQ rollup and `"robust"` the robust summarization (Huber M-estimation) of the additive model; all three assume the quantification is in log2 space (apply [`log2_transform`][msmu.pp.log2_transform] first).
+        agg_method: Aggregation method to use. One of `"median"`, `"mean"`, `"sum"`, `"median_polish"`, `"directlfq"`, or `"robust"`. Defaults to `None`: `"robust"` for log2 quantification of two or more samples, and `"median"` for values that look like linear intensities or a single sample; the method used is logged. The matrix rollups model a per-peptidoform effect and so are not perturbed when the set of peptidoforms supporting a site changes between samples; for a site backed by a single peptidoform they are identical to `"median"`. A sample whose peptidoforms are all observed in that sample alone cannot be compared with the others and is left `NaN`. `"median_polish"` applies Tukey's median polish per group, `"directlfq"` the DirectLFQ rollup and `"robust"` the robust summarization (Huber M-estimation) of the additive model; all three assume the quantification is in log2 space (apply [`log2_transform`][msmu.pp.log2_transform] first).
         top_n: Number of top features to consider for summarization. If `None`, all features are used. Defaults to `None`.
         rank_method: Method to rank features when selecting `top_n`. Defaults to `"median_intensity"`.
         multisite: What a peptidoform carrying the target modification on several residues
@@ -621,10 +619,8 @@ def to_ptm(
     if agg_method is None:
         agg_method = _default_agg_method(
             adata_to_summarise.X,
-            label=_study_label(mdata, "peptide"),
             sample_count=adata_to_summarise.n_obs,
             context="to_ptm",
-            tmt_default="median_polish",
         )
     elif agg_method in MATRIX_ROLLUP_METHODS:
         warn_if_not_log_scale(adata_to_summarise.X, context=f"to_ptm(agg_method='{agg_method}')")
@@ -686,36 +682,16 @@ def to_ptm(
     return mdata
 
 
-def _study_label(mdata: md.MuData, modality: str) -> str | None:
-    """Labelling of the study (e.g., ``"tmt"``) as seen from a modality.
-
-    Readers write the label on the modality they build (`psm` or `precursor`); a rolled-up modality
-    does not carry it, so the modality itself, the `MuData` and the source modalities are tried in turn.
-    """
-    candidates = [get_anndata_mod(mdata, modality).uns, mdata.uns]
-    candidates += [mdata.mod[source].uns for source in (PSM_MODALITY, PRECURSOR_MODALITY) if source in mdata.mod]
-    for uns in candidates:
-        label = uns.get("label")
-        if label is not None:
-            return label
-    return None
-
-
-def _default_agg_method(
-    quantification, label: str | None, sample_count: int, context: str, tmt_default: str = DEFAULT_REDUCTION
-) -> str:
+def _default_agg_method(quantification, sample_count: int, context: str) -> str:
     """Rollup used when the caller leaves `agg_method` to the default.
 
-    Label-free log2 quantification of two or more samples is rolled up with the robust
+    Log2 quantification of two or more samples, label-free or TMT, is rolled up with the robust
     summarization. A matrix rollup models the differences between samples on an additive (log)
     scale, so where that cannot hold -- linear intensities, a single sample -- the median is used
-    and the reason logged. TMT keeps the defaults it had (``tmt_default``).
+    and the reason logged.
     """
     if quantification is None:
         return DEFAULT_REDUCTION
-    if label == TMT_LABEL:
-        logger.info("%s: agg_method not given; using '%s' (the default for TMT).", context, tmt_default)
-        return tmt_default
     if looks_like_linear_intensity(quantification):
         logger.info(
             "%s: agg_method not given and the values look like linear intensities; using '%s'. "

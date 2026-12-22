@@ -33,9 +33,8 @@ Left out, `agg_method` is chosen from the data, and the choice is logged:
 
 | Data | Rollup used |
 |---|---|
-| Label-free, log2 values, two or more samples | `robust` |
+| Log2 values of two or more samples, label-free or TMT | `robust` |
 | Values that look like linear intensities, or a single sample | `median` |
-| TMT | `median` (`median_polish` in `to_ptm`) |
 
 `robust` is the default because peptides seen in one condition only (a bait, a protein switched on in one group) cannot outvote the peptides that link the conditions:
 
@@ -199,7 +198,7 @@ its sites, so a site pools singly and multiply modified forms — the interpreta
 Spectronaut's site tables make, and the previous default. The combination convention is that of
 Spectrum Mill's phosphosite tables, TMT-Integrator's multi-site report, and MSstatsPTM.
 
-`agg_method` follows [the default](#the_default) (`median_polish` for TMT); a sample whose peptidoforms for a site were all quantified in that sample alone is left `NaN`.
+`agg_method` follows [the default](#the_default); a sample whose peptidoforms for a site were all quantified in that sample alone is left `NaN`.
 
 ```python
 mdata = mm.utils.attach_fasta(mdata, fasta_file="fasta/file/path.fasta")
@@ -208,7 +207,7 @@ mdata = mm.pp.to_ptm(
     mdata,
     modi_name="phospho",
     modification="[+79.9663]",
-    agg_method=None,            # default: robust (median_polish for TMT)
+    agg_method=None,            # default: chosen from the data
     multisite="combination",    # default; "pool" gives a multiply modified peptide to each site
     top_n=None                  # default
     )

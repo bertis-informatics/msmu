@@ -81,12 +81,12 @@ def test_a_single_sample_falls_back_to_the_median(caplog):
     assert "a single sample; using 'median'" in caplog.text
 
 
-def test_tmt_keeps_the_median(caplog):
+def test_tmt_uses_robust(caplog):
     with caplog.at_level("INFO", logger="msmu"):
         default = _peptide_values(_precursor_mdata(label="tmt"))
 
-    pd.testing.assert_frame_equal(default, _peptide_values(_precursor_mdata(label="tmt"), agg_method="median"))
-    assert "using 'median' (the default for TMT)" in caplog.text
+    pd.testing.assert_frame_equal(default, _peptide_values(_precursor_mdata(label="tmt"), agg_method="robust"))
+    assert "using 'robust'" in caplog.text
 
 
 def _with_protein_groups(mdata: MuData) -> MuData:
@@ -96,18 +96,16 @@ def _with_protein_groups(mdata: MuData) -> MuData:
     return mdata
 
 
-@pytest.mark.parametrize(("label", "expected"), [("label_free", "robust"), ("tmt", "median")])
-def test_to_protein_reads_the_label_from_the_source_modality(label, expected):
-    """A rolled-up peptide modality carries no label of its own."""
+@pytest.mark.parametrize("label", ["label_free", "tmt"])
+def test_to_protein_uses_robust_whatever_the_label(label):
+    expected = "robust"
     mdata = _with_protein_groups(mm.pp.to_peptide(_precursor_mdata(label=label), agg_method="median", calculate_q=False))
-    assert "label" not in mdata["peptide"].uns
 
     default = mm.pp.to_protein(mdata, calculate_q=False)["protein"].to_df()
 
     explicit = mm.pp.to_protein(mdata, agg_method=expected, calculate_q=False)["protein"].to_df()
     pd.testing.assert_frame_equal(default, explicit)
-    other = "median" if expected == "robust" else "robust"
-    assert not np.allclose(default, mm.pp.to_protein(mdata, agg_method=other, calculate_q=False)["protein"].to_df())
+    assert not np.allclose(default, mm.pp.to_protein(mdata, agg_method="median", calculate_q=False)["protein"].to_df())
 
 
 def _site_mdata(label: str | None) -> MuData:
@@ -130,8 +128,9 @@ def _site_mdata(label: str | None) -> MuData:
     return mdata
 
 
-@pytest.mark.parametrize(("label", "expected"), [(None, "robust"), ("label_free", "robust"), ("tmt", "median_polish")])
-def test_to_ptm_uses_robust_and_keeps_median_polish_for_tmt(label, expected):
+@pytest.mark.parametrize("label", [None, "label_free", "tmt"])
+def test_to_ptm_uses_robust(label):
+    expected = "robust"
     default = mm.pp.to_ptm(_site_mdata(label), modi_name="phospho", modification=PHOSPHO)["phospho_site"].to_df()
 
     explicit = mm.pp.to_ptm(_site_mdata(label), modi_name="phospho", modification=PHOSPHO, agg_method=expected)
