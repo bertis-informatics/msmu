@@ -146,3 +146,52 @@ def test_identifications_without_quantification_are_still_rolled_up():
 
     assert peptide.X is None
     assert list(peptide.var_names) == ["AAK", "CCR", "DDK"]
+
+
+def _two_protein_peptide_mdata() -> MuData:
+    """Peptides of two protein groups, named so that sorting the groups by name reverses their order."""
+    values = np.array(
+        [
+            [20.0, 22.0, 30.0, 31.0],
+            [20.5, 22.4, 33.0, 34.2],
+            [21.0, 23.1, 36.0, 37.1],
+        ]
+    )
+    var = pd.DataFrame(
+        {
+            "stripped_peptide": ["AAK", "CCR", "DDK", "EEK"],
+            "proteins": ["P1", "P1", "P2", "P2"],
+            "protein_group": ["P1", "P1", "P2", "P2"],
+            "peptide_type": ["unique"] * 4,
+            "decoy": [0, 0, 0, 0],
+        },
+        index=["AAK", "CCR", "DDK", "EEK"],
+    )
+    adata = AnnData(X=values, obs=pd.DataFrame(index=SAMPLES), var=var)
+    adata.uns.update({"level": "peptide"})
+    return MuData({"peptide": adata})
+
+
+@pytest.mark.parametrize("agg_method", [None, "robust", "median_polish", "directlfq", "median"])
+def test_to_protein_follows_a_categorical_protein_group(agg_method):
+    """A `protein_group` read back from an h5mu file is categorical, its categories in any order."""
+    mdata = _two_protein_peptide_mdata()
+    expected = mm.pp.to_protein(mdata, agg_method=agg_method, calculate_q=False)["protein"].to_df()
+    peptide_var = mdata["peptide"].var
+    peptide_var["protein_group"] = pd.Categorical(peptide_var["protein_group"], categories=["P2", "P1"])
+
+    protein = mm.pp.to_protein(mdata, agg_method=agg_method, calculate_q=False)["protein"].to_df()
+
+    protein.columns = protein.columns.astype(str)
+    pd.testing.assert_frame_equal(protein[["P1", "P2"]], expected[["P1", "P2"]], check_column_type=False)
+
+
+def test_to_protein_runs_on_a_peptide_modality_read_back_from_h5mu(tmp_path):
+    mdata = _two_protein_peptide_mdata()
+    expected = mm.pp.to_protein(mdata, calculate_q=False)["protein"].to_df()
+    mdata.write_h5mu(tmp_path / "peptides.h5mu")
+
+    protein = mm.pp.to_protein(mm.read_h5mu(tmp_path / "peptides.h5mu"), calculate_q=False)["protein"].to_df()
+
+    protein.columns = protein.columns.astype(str)
+    pd.testing.assert_frame_equal(protein[["P1", "P2"]], expected[["P1", "P2"]], check_column_type=False)
