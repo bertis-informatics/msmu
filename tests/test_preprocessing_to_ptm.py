@@ -135,8 +135,8 @@ def test_pooling_reports_a_doubly_modified_peptidoform_under_both_of_its_sites()
 
 def test_the_default_rollup_is_chosen_from_the_data():
     """The default models a per-peptidoform effect, so a site's value does not move when the set of
-    peptidoforms supporting it changes between samples: `robust` for label-free data, and
-    `median_polish` as before for TMT (see `test_preprocessing_default_rollup`)."""
+    peptidoforms supporting it changes between samples: `robust`, label-free or TMT (see
+    `test_preprocessing_default_rollup`)."""
     assert inspect.signature(mm.pp.to_ptm).parameters["agg_method"].default is None
 
 

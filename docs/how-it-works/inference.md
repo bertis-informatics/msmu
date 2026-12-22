@@ -41,23 +41,16 @@ When the search engine reported protein groups and the reader carried them as
 mdata = mm.pp.infer_protein(mdata, method="engine")
 ```
 
-No accession is removed and no groups are merged. The engine's group becomes `protein_group`,
-written as parsimony writes a group: its members joined by `,` (DIA-NN's `P1;P2` becomes `P1,P2`).
-This is the route for a DIA-NN report without decoys, where the identification q-values cannot be
-estimated but the engine's groups can still be used. Sage and DelPi report no protein groups.
+Use it when the report has no decoys: msmu cannot calculate protein q-values then, so the groups
+the engine scored are used as they are, filtered on the engine's protein-group q-value (see
+[DIA-NN reports](filter.md#dia-nn_reports)). With decoys, keep the default parsimony. The engine's
+group is written as parsimony writes one (DIA-NN's `P1;P2` becomes `P1,P2`).
 
 ## Which peptides are unique
 
-Both methods mark a peptide `unique` when no other protein group's members are a strict subset
-of its group's members, and `shared` otherwise: a smaller group then explains its peptides as well.
-The rule reads the group strings alone, so it gives the same answer whoever made the groups.
-
-| Groups | `peptide_type` |
-|---|---|
-| parsimony `A,B`, `C` and the shared row `A,B;C` | unique, unique, shared |
-| DIA-NN `P1` and `P1;P2` | unique, shared (`P1` alone explains the second row) |
-| MaxQuant or FragPipe razor proteins | all unique: one protein per PSM, no row contains another |
-| DIA-NN `P1;P2` and `P2;P3` with neither `P1`, `P2` nor `P3` | both unique: they overlap without one containing the other |
+A peptide is `shared` when a smaller protein group explains it as well (another group's members are
+a strict subset of its group's), `unique` otherwise, whichever method made the groups: DIA-NN's
+`P1;P2` beside `P1` is shared.
 
 !!! note "PTM workflows infer proteins on the global dataset only"
 
@@ -73,22 +66,16 @@ The rule reads the group strings alone, so it gives the same answer whoever made
 
 A `MuData` with:
 
-- `mdata["peptide"].var["protein_group"]`: the protein group. Under parsimony `,` joins the members
-  of one group (`A,B`) and `;` separates the groups a shared peptide belongs to (`A,B;C`). Under
-  `method="engine"` a protein group is written the same way; a group the engine wrote for shared
-  peptides (`P1;P2` beside `P1`) keeps its `;`.
-- `mdata["peptide"].var["peptide_type"]`: `unique` or `shared`, by the rule above.
-  [`to_protein`](../reference/pp/to_protein.md) rolls up the unique peptides by default, every
-  group with `shared_peptide="keep"`.
+- `mdata["peptide"].var["protein_group"]`: the protein group. `,` joins the members of one group
+  (`A,B`) and `;` separates the groups a shared peptide belongs to (`A,B;C`).
+- `mdata["peptide"].var["peptide_type"]`: `unique` or `shared`.
 - Decoy peptides get both from their own inference.
 
 Output `MuData` also contains the target mapping inside `.uns`
 
 - `mdata.uns["peptide_map"]`: peptide → protein group mapping.
-- `mdata.uns["protein_map"]`: accession → protein group; under parsimony with flags for the
-  `indistinguishable/subset/subsumable` status, under `method="engine"` one row per accession and
-  protein group it belongs to. A group the engine wrote for shared peptides (`P1;P2` beside `P1`)
-  is in `peptide_map` only.
+- `mdata.uns["protein_map"]`: accession → protein group, under parsimony with flags for the
+  `indistinguishable/subset/subsumable` status.
 
 <a id="citation"></a>
 

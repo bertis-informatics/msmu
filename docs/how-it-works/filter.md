@@ -54,22 +54,6 @@ mdata = mm.pp.filter(
 
 Each call applies one condition; call it again for the next one.
 
-## Filtering cells
-
-In a wide `precursor` modality (see [Data](data.md#wide_precursor_input)) an identification is a
-cell, with its score in a layer, so the condition is evaluated per cell:
-
-```python
-mdata = mm.pp.filter(
-    mdata, modality="precursor", on="layers", column="q_value", keep="lt", value=0.01
-)
-```
-
-Cells failing the condition are emptied (set to `NaN`) in `.X` and in every layer, and precursors
-left without a passing cell are removed. Samples are kept, and only the numeric comparisons apply.
-Integer and boolean layers become floating-point to hold `NaN`; a modality with a layer of strings
-is refused.
-
 ## Missingness
 
 A quantification filter needs the missing counts on `.var` first.
@@ -94,9 +78,10 @@ Readers record identification status rather than acting on it:
 
 - **Decoys** stay in `.var`, marked by `decoy == 1`. Filters apply to them as to targets;
   quantification analyses and plots leave them out.
-- **Contaminants** stay in `.var` with a `contaminant` flag (`1` / `0`). Whether to remove them is
-  left to you: a contaminant accession can also be a genuine protein of the sample (e.g.,
-  `Cont_P07339;P07339`).
+- **Contaminants** stay in `.var` with a `contaminant` flag (`1` / `0`) at every level: a peptide
+  when any of its PSMs is, a protein group or site when an accession in its name is `Cont_`.
+  Whether to remove them is left to you: a contaminant accession can also be a genuine protein of
+  the sample (e.g., `Cont_P07339;P07339`).
 
 Filter on identification scores before quantification, since a quantification filter can remove
 decoys and make the next q-values too small. `include_decoy=False` keeps every decoy through a
@@ -112,7 +97,23 @@ mdata = mm.pp.filter(mdata, modality="psm", on="obs", column="run", keep="ne", v
 ```
 
 Readers write every accession as `[decoy_][Cont_]<accession>`, whatever markers the FASTA used.
-To filter on contaminant status, use the flag rather than a marker in the protein string.
+To filter on contaminant status, use the flag rather than a marker in the protein string:
+
+```python
+mdata = mm.pp.filter(mdata, modality="protein", on="var", column="contaminant", keep="eq", value=0)
+```
+
+## DIA-NN reports
+
+`q_value` is DIA-NN's run-specific `Q.Value`; the experiment-wide `Global.Q.Value` and
+`Global.PG.Q.Value` are read with `extra_columns`.
+
+| Report | Filter `psm` on (< 0.01) | Protein groups | q-values after `psm` |
+|---|---|---|---|
+| With decoys | `q_value`, `Global.Q.Value` | `infer_protein()` | calculated by `to_peptide` and `to_protein` |
+| Without decoys | `q_value`, `Global.Q.Value`, `Global.PG.Q.Value` | `infer_protein(method="engine")` | none: `calculate_q=False` |
+
+Other DIA-NN q-values, such as `PG.Q.Value`, can be carried and filtered the same way.
 
 ## Stored filters (deprecated)
 
