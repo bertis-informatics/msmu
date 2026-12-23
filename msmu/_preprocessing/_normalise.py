@@ -4,9 +4,16 @@ import anndata as ad
 import mudata as md
 import numpy as np
 
-from .._utils._mudata import get_anndata_mod
+from .._utils._anndata import _get_target_feature_mask, _replace_target_columns
+from .._utils._mudata import copy_mudata, get_anndata_mod
 from .._core._provenance import log_provenance
-from .._core._blockdiag import dense_block, is_sparse, sparse_apply_elementwise, to_observed_sparse
+from .._core._blockdiag import (
+    dense_block,
+    is_sparse,
+    require_quantification,
+    sparse_apply_elementwise,
+    to_observed_sparse,
+)
 import pandas as pd
 from ._normalisation import UnsharedSamplePairsError
 from ..logging_utils import get_logger
@@ -19,6 +26,7 @@ logger = get_logger(__name__)
 def log2_transform(
     mdata: md.MuData,
     modality: str,
+    *,
     layer: str | None = None,
 ) -> md.MuData:
     """
@@ -32,11 +40,11 @@ def log2_transform(
     Returns:
         Transformed `MuData` object.
     """
-    mdata = mdata.copy()
+    mdata = copy_mudata(mdata)
     adata = get_anndata_mod(mdata, modality)
 
     if layer is None:
-        raw_arr = adata.X
+        raw_arr = require_quantification(adata.X, "log2_transform")
     else:
         raw_arr = adata.layers[layer]
 
@@ -56,6 +64,7 @@ def log2_transform(
 def scale_data(
     mdata: md.MuData,
     modality: str,
+    *,
     layer: str | None = None,
 ) -> md.MuData:
     """
@@ -69,11 +78,11 @@ def scale_data(
     Returns:
         Scaled `MuData` object.
     """
-    mdata = mdata.copy()
+    mdata = copy_mudata(mdata)
     adata = get_anndata_mod(mdata, modality)
 
     if layer is None:
-        raw_arr: np.ndarray = adata.X
+        raw_arr: np.ndarray = require_quantification(adata.X, "scale_data")
     else:
         raw_arr: np.ndarray = adata.layers[layer]
 
@@ -103,14 +112,12 @@ def scale_data(
 @log_provenance
 def normalise(
     mdata: md.MuData,
-    method: NormalisationMethod,
     modality: str,
+    *,
+    method: NormalisationMethod,
     layer: str | None = None,
     group_obs: str | None = None,
     group_var: str | None = None,
-    batch_key: str | None = None,
-    fraction_key: str | None = None,
-    fraction: bool = False,
 ) -> md.MuData:
     """
     Normalize data in `MuData` object.
@@ -127,9 +134,6 @@ def normalise(
         group_var: Column name in ``adata.var`` defining feature groups (e.g., ``"filename"`` for
             fractionated TMT or label-free workflows). If provided, normalization is performed
             independently within each group. If `None`, no `.var` grouping is applied.
-        batch_key: Deprecated alias for ``group_obs``.
-        fraction_key: Deprecated alias for ``group_var``.
-        fraction: Deprecated. If `True`, equivalent to ``group_var="filename"``.
 
     Returns:
         Normalized copy of the `MuData` object; the selected `.X` or layer is updated in the copy.
@@ -155,30 +159,18 @@ def normalise(
         per-sample vectors plus, for ``pairwise_median``, the ``pair_median_log2`` and
         ``pair_shared_count`` matrices the shifts were derived from. Records for the same layer are
         replaced on a repeated call.
-    """
-    if batch_key is not None:
-        logger.warning("`batch_key` is deprecated; use `group_obs` instead.")
-        if group_obs is None:
-            group_obs = batch_key
-    if fraction_key is not None:
-        logger.warning("`fraction_key` is deprecated; use `group_var` instead.")
-        if group_var is None:
-            group_var = fraction_key
-    if fraction:
-        logger.warning(
-            "`fraction=True` is deprecated; use `group_var='filename'` instead.",
-        )
-        if group_var is None:
-            group_var = "filename"
 
+        Decoy features (`.var["decoy"] == 1`) are always left out of the normalization and keep
+        their values.
+    """
     axis: str = "obs"
 
-    mdata = mdata.copy()
+    mdata = copy_mudata(mdata)
     adata: ad.AnnData = get_anndata_mod(mdata, modality)
     norm_cls: Normalisation = Normalisation(method=method, axis=axis)
 
     if layer is None:
-        raw_arr: np.ndarray = adata.X
+        raw_arr: np.ndarray = require_quantification(adata.X, "normalise")
     else:
         raw_arr: np.ndarray = adata.layers[layer]
 
@@ -195,6 +187,11 @@ def normalise(
     obs_groups = adata.obs[group_obs].to_numpy() if group_obs is not None else None
     var_groups = adata.var[group_var].to_numpy() if group_var is not None else None
 
+    # The factors are computed from the targets only, and the decoys keep their values.
+    is_target_feature = _get_target_feature_mask(adata.var)
+    target_raw_arr = raw_arr if is_target_feature.all() else raw_arr[:, is_target_feature]
+    target_var_groups = var_groups[is_target_feature] if var_groups is not None else None
+
     # Sparse-native methods (those the ``Normalisation`` object defines a ``_{method}_sparse`` rescaler
     # for) are computed directly on the sparse block-diagonal -- each obs row is rescaled from its own
     # stored values -- so the layer stays sparse instead of materialising the dense matrix, for the
@@ -202,27 +199,30 @@ def normalise(
     # Quantile is not sparse-native (its per-sample rank mapping couples all samples), so it densifies.
     block_records: list[dict] = []
     try:
-        if is_sparse(raw_arr) and norm_cls.is_sparse_native:
-            normalised_arr = _normalise_per_group_sparse(raw_arr, obs_groups, var_groups, norm_cls, block_records)
+        if is_sparse(target_raw_arr) and norm_cls.is_sparse_native:
+            normalised_target_arr = _normalise_per_group_sparse(
+                target_raw_arr, obs_groups, target_var_groups, norm_cls, block_records
+            )
         else:
-            input_was_sparse = is_sparse(raw_arr)
+            input_was_sparse = is_sparse(target_raw_arr)
             if input_was_sparse:
-                input_dtype = raw_arr.dtype
-                raw_arr = dense_block(raw_arr).astype(input_dtype)
+                input_dtype = target_raw_arr.dtype
+                target_raw_arr = dense_block(target_raw_arr).astype(input_dtype)
 
-            normalised_arr = _normalise_by_groups(
-                raw_arr=raw_arr,
+            normalised_target_arr = _normalise_by_groups(
+                raw_arr=target_raw_arr,
                 norm_cls=norm_cls,
                 obs_groups=obs_groups,
-                var_groups=var_groups,
+                var_groups=target_var_groups,
                 block_records=block_records,
             )
             # quantile densifies to compute (its per-sample rank mapping couples all samples); re-sparsify so
             # a sparse input yields a sparse output, recovering the memory freed by dropping absent cells.
             if input_was_sparse:
-                normalised_arr = to_observed_sparse(normalised_arr, dtype=input_dtype)
+                normalised_target_arr = to_observed_sparse(normalised_target_arr, dtype=input_dtype)
     except UnsharedSamplePairsError as error:
         raise ValueError(_describe_unshared_sample_pairs(error, adata.obs_names.to_list(), method, modality)) from None
+    normalised_arr = _replace_target_columns(raw_arr, normalised_target_arr, is_target_feature)
 
     if layer is None:
         adata.X = normalised_arr
@@ -392,18 +392,16 @@ def _warn_on_weakly_shared_pairs(
 
 def normalize(
     mdata: md.MuData,
-    method: NormalisationMethod,
     modality: str,
+    *,
+    method: NormalisationMethod,
     layer: str | None = None,
     group_obs: str | None = None,
     group_var: str | None = None,
-    batch_key: str | None = None,
-    fraction_key: str | None = None,
-    fraction: bool = False,
 ) -> md.MuData:
     """American-English alias of [`normalise`][msmu.pp.normalise].
 
-    All parameters, return values, grouping rules, and deprecated arguments are identical; see the linked API for the full contract. Returns a normalized copy.
+    All parameters, return values and grouping rules are identical; see the linked API for the full contract. Returns a normalized copy.
 
     Examples:
         ```python
@@ -418,9 +416,6 @@ def normalize(
         layer=layer,
         group_obs=group_obs,
         group_var=group_var,
-        batch_key=batch_key,
-        fraction_key=fraction_key,
-        fraction=fraction,
     )
 
 
@@ -571,6 +566,7 @@ def _read_global_mdata(global_mdata: md.MuData | str | PathLike[str]) -> md.MuDa
 def adjust_ptm_by_protein(
     mdata: md.MuData,
     global_mdata: md.MuData | str | PathLike[str],
+    *,
     modality: str = "phospho_site",
     layer: str | None = None,
     method: PTMAdjustmentMethod = "ratio",
@@ -591,7 +587,7 @@ def adjust_ptm_by_protein(
     peptide, so a PTM peptide the global run never observed is still adjustable whenever its protein
     was quantified there. Sites whose accessions span two or more quantified global groups have no
     valid denominator and are left unadjusted; ``.var['adjustment_status']`` records why for every
-    site.
+    site. A decoy protein of the global dataset (``.var["decoy"] == 1``) is never a denominator.
 
     The adjusted values replace the quantification that was read -- ``.X``, or ``.layers[layer]`` when
     given -- the same contract as [`log2_transform`][msmu.pp.log2_transform],
@@ -627,7 +623,7 @@ def adjust_ptm_by_protein(
         > *Molecular & Cellular Proteomics* 23, 100708 (2024).
         > [https://doi.org/10.1016/j.mcpro.2023.100708](https://doi.org/10.1016/j.mcpro.2023.100708).
     """
-    mdata = mdata.copy()
+    mdata = copy_mudata(mdata)
 
     ptm_adjuster: PTMProteinAdjuster = PTMProteinAdjuster(
         ptm_mdata=mdata,

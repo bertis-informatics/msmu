@@ -1,0 +1,48 @@
+{
+  "schema_version": "0.11",
+  "file_version": "1",
+  "software_name": "FragPipe",
+  "software_version_pattern": "^(1[89]|2[0-9])\\.",
+  "hierarchy": "psm",
+  "parameter_file": "required",
+  "tables": [
+    {
+      "input": {
+        "shape": "wide",
+        "extensions": [".tsv"]
+      },
+      "base": {
+        "defaults": {
+          "var": {"type": "string", "required": true, "per_feature": "first"},
+          "layers": {"encoding_mode": "numeric", "type": "number", "required": false}
+        },
+        "axis": {
+          "obs_keys": ["channel"]
+        },
+        "measurements": {
+          "primary_layer": "intensity",
+          "repeated_cells": {"mode": "error"},
+          "layers": [
+            {
+              "name": "intensity",
+              "source": "^(?P<channel>12[6-9][NC]?|13[0-5][NC]?)$",
+              "roles": ["abundance"],
+              "missing_values": ["<=0"]
+            }
+          ]
+        },
+        "columns": {
+          "var": [
+            {"name": "Spectrum", "source": "Spectrum"},
+            {"name": "Peptide", "source": "Peptide"}
+          ]
+        }
+      },
+      "levels": {
+        "psm": {
+          "axis": {}
+        }
+      }
+    }
+  ]
+}

@@ -23,7 +23,7 @@ def test_correct_batch_effect_gis_drops_samples(simple_mdata):
         simple_mdata,
         modality="psm",
         method="gis",
-        category="batch",
+        batch_key="batch",
         gis_samples=["gis1", "gis2"],
         drop_gis=True,
     )
@@ -35,7 +35,7 @@ def test_correct_batch_effect_gis_keep_samples(simple_mdata):
         simple_mdata,
         modality="psm",
         method="gis",
-        category="batch",
+        batch_key="batch",
         gis_samples=["gis1", "gis2"],
         drop_gis=False,
     )
@@ -49,7 +49,7 @@ def test_correct_batch_effect_gis(simple_mdata):
         simple_mdata,
         modality="psm",
         method="gis",
-        category="batch",
+        batch_key="batch",
         gis_samples=["gis1", "gis2"],
         log_transformed=True,
         drop_gis=False,
@@ -74,7 +74,7 @@ def test_correct_batch_effect_gis_protein(simple_mdata_protein):
         simple_mdata_protein,
         modality="protein",
         method="gis",
-        category="batch",
+        batch_key="batch",
         gis_samples=["gis1", "gis2"],
         log_transformed=True,
         drop_gis=False,
@@ -127,7 +127,7 @@ def test_correct_batch_effect_gis_shared_restores_orphan():
         mdata,
         modality="psm",
         method="gis",
-        category="batch",
+        batch_key="batch",
         gis_samples=["gis1", "gis2"],
         drop_gis=False,
     )
@@ -150,7 +150,7 @@ def test_correct_batch_effect_median_center(simple_mdata):
         simple_mdata,
         modality="psm",
         method="median_center",
-        category="batch",
+        batch_key="batch",
         log_transformed=True,
     )
     assert np.allclose(
@@ -180,7 +180,7 @@ def test_correct_batch_effect_median_center_blockdiag_skips_restore():
         ]
     )
     mdata = _mdata_with_batch(x, ["s1", "s2", "s3", "s4"], ["v1", "v2", "v3", "v4"], ["b1", "b1", "b2", "b2"])
-    out = correct_batch_effect(mdata, modality="psm", method="median_center", category="batch")
+    out = correct_batch_effect(mdata, modality="psm", method="median_center", batch_key="batch")
     expected = np.array(
         [
             [-1.0, -1.0, np.nan, np.nan],
@@ -205,7 +205,7 @@ def test_correct_batch_effect_median_center_shared_restores_orphan():
         ]
     )
     mdata = _mdata_with_batch(x, ["s1", "s2", "s3", "s4"], ["v1", "v2"], ["b1", "b1", "b2", "b2"])
-    out = correct_batch_effect(mdata, modality="psm", method="median_center", category="batch")
+    out = correct_batch_effect(mdata, modality="psm", method="median_center", batch_key="batch")
     # v1 target 4, v2 target 11 (its overall median) -> v2 back to ~its abundance, not the origin.
     expected = np.array(
         [
@@ -224,7 +224,7 @@ def test_correct_batch_effect_gis_missing_raises(simple_mdata):
             simple_mdata,
             modality="psm",
             method="gis",
-            category="batch",
+            batch_key="batch",
             gis_samples=["gis4", "gis5"],
         )
 
@@ -234,7 +234,7 @@ def test_correct_batch_effect_invalid_method(simple_mdata):
         correct_batch_effect(
             simple_mdata,
             modality="psm",
-            category="batch",
+            batch_key="batch",
             method="nope",
         )
 
@@ -244,7 +244,7 @@ def test_correct_batch_effect_combat(simple_mdata):
         simple_mdata,
         modality="psm",
         method="combat",
-        category="batch",
+        batch_key="batch",
         log_transformed=True,
     )
     assert out["psm"].X.shape == (6, 2)
@@ -255,7 +255,7 @@ def test_correct_batch_effect_continuous(simple_mdata):
         simple_mdata,
         modality="psm",
         method="continuous",
-        category="batch",
+        batch_key="batch",
         log_transformed=True,
     )
     assert out["psm"].X.shape == (6, 2)
@@ -286,7 +286,7 @@ def test_correct_batch_effect_gis_no_reference_feature_dropped(caplog):
             mdata,
             modality="psm",
             method="gis",
-            category="batch",
+            batch_key="batch",
             gis_samples=["gis1", "gis2"],
             drop_gis=False,
         )
@@ -328,13 +328,13 @@ def test_correct_batch_effect_sparse_matches_dense_and_stays_sparse(method, extr
     obs_names, var_names, batch = ["s1", "gis1", "s2", "gis2"], ["v1", "v2"], ["b1", "b1", "b2", "b2"]
 
     dense_out = correct_batch_effect(
-        _mdata_with_batch(x, obs_names, var_names, batch), modality="psm", method=method, category="batch", **extra_kwargs
+        _mdata_with_batch(x, obs_names, var_names, batch), modality="psm", method=method, batch_key="batch", **extra_kwargs
     )
     sparse_out = correct_batch_effect(
         _mdata_with_batch(to_observed_sparse(x, dtype=np.float64), obs_names, var_names, batch),
         modality="psm",
         method=method,
-        category="batch",
+        batch_key="batch",
         **extra_kwargs,
     )
 
@@ -349,5 +349,5 @@ def test_correct_batch_effect_combat_densifies_sparse_input(simple_mdata):
     input yields a dense output. Pins the intended boundary."""
     mdata = simple_mdata.copy()
     mdata.mod["psm"].X = to_observed_sparse(np.asarray(mdata.mod["psm"].X, dtype=np.float64))
-    out = correct_batch_effect(mdata, modality="psm", method="combat", category="batch", log_transformed=True)
+    out = correct_batch_effect(mdata, modality="psm", method="combat", batch_key="batch", log_transformed=True)
     assert not sp.issparse(out["psm"].X)

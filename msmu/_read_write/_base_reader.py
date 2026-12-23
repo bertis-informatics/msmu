@@ -1,3 +1,4 @@
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 from typing import Literal
@@ -15,7 +16,9 @@ import polars as pl
 from ..logging_utils import get_logger
 from .._core._blockdiag import SparseQuantFrame
 from .._core._sources import is_url, open_source
-from .._core._tabular import read_delimited
+from .._core._tabular import read_delimited, read_delimited_header
+from .._utils._anndata import ACCESSION_COLUMN_PREFERENCE, DECOY_COLUMN
+from .._utils.fasta import add_decoy_prefix
 from .._utils.peptide import (
     _calc_exp_mz,
     _count_missed_cleavages,
@@ -31,6 +34,40 @@ logger = get_logger(__name__)
 # the AnnData boundary. Every reader (Sage, DIA-NN, MaxQuant, FragPipe, DELPI) implements the polars
 # transforms. The converter coerces a DataFrame passed directly (the ``read_*`` DataFrame-input API)
 # to polars at the read boundary (see ``_read_file``), so the transforms always receive polars.
+
+# The ``.var`` columns every reader writes, in this order, whatever the engine: the eight columns
+# every reader has, then the ones an engine provides, so the first eight positions are the same in
+# every table. A column outside this vocabulary (an engine's own, carried with ``extra_columns``)
+# follows them.
+VAR_COLUMNS_IN_ORDER: tuple[str, ...] = (
+    "proteins",
+    "peptide",
+    "stripped_peptide",
+    "filename",
+    "charge",
+    "peptide_length",
+    "decoy",
+    "contaminant",
+    "engine_protein_group",
+    "scan_num",
+    "missed_cleavages",
+    "expmass",
+    "calcmass",
+    "rt",
+    "pep",
+    "score",
+    "q_value",
+)
+
+
+def _extra_column_values(column: pl.Series) -> pd.api.extensions.ExtensionArray:
+    """A raw column as ``.var`` holds it. A Boolean column with missing values becomes pandas'
+    nullable booleans; every other column converts as polars does, where a string column's
+    missing values are NaN however many there are. ``to_numpy`` left both a column of only
+    missing values and a Boolean column with any as Python objects, which h5mu cannot write."""
+    if column.dtype == pl.Boolean and column.null_count():
+        return pd.array(column.to_list(), dtype="boolean")
+    return column.to_pandas().array
 
 
 @dataclass
@@ -60,7 +97,6 @@ class SearchResultSettings:
     quantification_df: pd.DataFrame | None
     quantification_level: Literal["psm", "precursor", "peptide", "protein"] | None
     ident_quant_merged: bool
-    has_decoy: bool = True
 
 
 @dataclass
@@ -69,16 +105,12 @@ class MuDataInput:
     Dataclass to store inputs for creating a MuData object.
 
     Attributes:
-        raw_identification_df: Raw identification DataFrame (varm['search_result']).
-        norm_identification_df: Normalized identification DataFrame.
-        norm_quant_df: Normalized quantification DataFrame.
-        search_result: Original search result DataFrame.
+        norm_identification_df: Normalized identification DataFrame (``.var``).
+        norm_quant_df: Normalized quantification DataFrame (``.X``).
     """
 
-    raw_identification_df: pd.DataFrame
     norm_identification_df: pd.DataFrame
     norm_quant_df: pd.DataFrame | None
-    decoy_df: pd.DataFrame | None
 
 
 class SearchResultDataFrameConverter:
@@ -112,7 +144,34 @@ class SearchResultDataFrameConverter:
             raise ValueError("file_path should be a Path object, or DataFrame.")
 
     @staticmethod
-    def _read_file(file_path: str | Path):
+    def _suffix(file_path: str | Path) -> str:
+        return Path(urlsplit(file_path).path if is_url(file_path) else file_path).suffix.lower()
+
+    @classmethod
+    def _read_header(cls, file_path: str | Path | pd.DataFrame) -> list[str]:
+        """A source's column names, as :meth:`_read_file` names them, without reading its rows."""
+        if isinstance(file_path, pd.DataFrame):
+            return [str(column) for column in file_path.columns]
+        suffix = cls._suffix(file_path)
+        with open_source(file_path) as source:
+            if suffix == ".csv":
+                return read_delimited_header(source, separator=",")
+            if suffix in (".tsv", ".tab", ".psm", ".txt"):
+                return read_delimited_header(source, separator="\t")
+            if suffix == ".parquet":
+                return pl.read_parquet_schema(source).names()
+        raise ValueError(f"Unknown file type: {suffix}")
+
+    def header(self, file_paths: list[str | Path | pd.DataFrame]) -> list[str]:
+        """The merged table's column names, in the order :meth:`convert` gives them: each source's
+        header in turn, a name already seen kept where it first appeared."""
+        names: dict[str, None] = {}
+        for file_path in file_paths:
+            names.update(dict.fromkeys(self._read_header(self._convert_to_path(file_path))))
+        return list(names)
+
+    @classmethod
+    def _read_file(cls, file_path: str | Path, columns: Collection[str] | None = None):
         """Read a source into a polars DataFrame (the reader path is polars-only).
 
         csv/tsv/parquet are read natively with polars; a DataFrame passed directly (the ``read_*``
@@ -122,24 +181,34 @@ class SearchResultDataFrameConverter:
         100 rows -- e.g., integer scans then a float -- does not hard-fail; ``null_values`` aligns
         the missing-token set with pandas through the shared text reader.
 
+        ``columns`` reads only the source's columns among them, in the source's order; a name the
+        source does not have is skipped (a multi-file input may lack an optional column in one file).
+
         Returns a tuple of the file path (``None`` for a DataFrame input) and the polars frame.
         """
+        if columns is not None:
+            wanted = set(columns)
+            present = [name for name in cls._read_header(file_path) if name in wanted]
         if isinstance(file_path, pd.DataFrame):
+            if columns is not None:
+                file_path = file_path.loc[:, [column for column in file_path.columns if str(column) in wanted]]
             return None, pl.from_pandas(file_path)
 
-        suffix = Path(urlsplit(file_path).path if is_url(file_path) else file_path).suffix.lower()
+        suffix = cls._suffix(file_path)
         with open_source(file_path) as source:
             if suffix == ".csv":
-                native_df = read_delimited(source, separator=",")
+                native_df = read_delimited(source, separator=",", columns=present if columns is not None else None)
             elif suffix in (".tsv", ".tab", ".psm", ".txt"):
-                native_df = read_delimited(source, separator="\t")
+                native_df = read_delimited(source, separator="\t", columns=present if columns is not None else None)
             elif suffix == ".parquet":
-                native_df = pl.read_parquet(source)
+                native_df = pl.read_parquet(source, columns=present if columns is not None else None)
             else:
                 raise ValueError(f"Unknown file type: {suffix}")
         return file_path, native_df
 
-    def _read_files(self, file_paths: list[Path | pd.DataFrame], max_workers: int):
+    def _read_files(
+        self, file_paths: list[Path | pd.DataFrame], max_workers: int, columns: Collection[str] | None = None
+    ):
         """Read every input with polars and merge into a single polars DataFrame.
 
         polars is internally multi-threaded, so the files are read in-process (no ProcessPool) and
@@ -151,24 +220,34 @@ class SearchResultDataFrameConverter:
         concat: multi-file inputs with an optional column (e.g., DIA-NN with/without Decoy) merge
         instead of raising the schema-mismatch error ``vertical_relaxed`` would.
         """
-        results = [self.__class__._read_file(fp) for fp in file_paths]
+        if columns is None:
+            # A subclass's _read_file (MaxQuant's) may take the path alone.
+            results = [self.__class__._read_file(fp) for fp in file_paths]
+        else:
+            results = [self.__class__._read_file(fp, columns) for fp in file_paths]
         frames = [result[1] for result in results]
         merged_df = pl.concat(frames, how="diagonal_relaxed") if len(frames) > 1 else frames[0]
         merged_file_path = [result[0] for result in results if result[0] is not None]
         return merged_file_path, merged_df
 
-    def convert(self, file_paths: list[str | Path | pd.DataFrame], max_workers: int = 4):
+    def convert(
+        self,
+        file_paths: list[str | Path | pd.DataFrame],
+        max_workers: int = 4,
+        columns: Collection[str] | None = None,
+    ):
         """Read a list of file paths (or DataFrames) into a single merged polars DataFrame.
 
         Parameters:
             file_paths: file paths or DataFrames to read and merge.
             max_workers: accepted for API compatibility; unused (polars parallelises internally).
+            columns: read only these columns (those a source has); ``None`` reads every column.
 
         Returns:
             A tuple of the merged file path(s) and the merged polars DataFrame.
         """
         file_paths_ = [self._convert_to_path(fp) for fp in file_paths]
-        merged_file_path, merged_df = self._read_files(file_paths=file_paths_, max_workers=max_workers)
+        merged_file_path, merged_df = self._read_files(file_paths=file_paths_, max_workers=max_workers, columns=columns)
         merged_file_path = [self._convert_to_string(fp) for fp in merged_file_path]
 
         logger.debug("Files imported and merged into DataFrame with shape %s.", merged_df.shape)
@@ -191,9 +270,14 @@ class SearchResultReader:
             Reads and processes the search results into a MuData object.
     """
 
-    def __init__(self, _drop_search_result: bool = False) -> None:
+    def __init__(self, extra_columns: Sequence[str] | None = ()) -> None:
         self.search_settings: SearchResultSettings
-        self._drop_search_result = _drop_search_result
+        # Vendor columns to carry into .var under their own names, beyond the ones the reader
+        # writes; validated against the table's header when it is read (raw name -> .var name).
+        if isinstance(extra_columns, str):
+            raise TypeError("extra_columns takes a list of column names, not one name")
+        self._extra_columns: tuple[str, ...] = tuple(dict.fromkeys(extra_columns or ()))
+        self._extra_column_names: dict[str, str] = {}
 
         self._calc_exp_mz: Callable = _calc_exp_mz
         self._count_missed_cleavages: Callable = _count_missed_cleavages
@@ -210,7 +294,6 @@ class SearchResultReader:
             "peptide_length",
         ]
 
-        self._cols_to_stringify: list[str] = []  # placeholder, will be defined in inherited class
 
     @staticmethod
     def _make_unique_index(input_df: pd.DataFrame) -> pd.DataFrame:
@@ -222,62 +305,49 @@ class SearchResultReader:
         input_df["tmp_index"] = input_df["filename"] + "." + input_df["scan_num"].astype(str)
         return input_df.set_index("tmp_index", drop=True).rename_axis(index=None)
 
-    def _stringify_cols(self, df: pd.DataFrame) -> pd.DataFrame:
-        """
-        Convert mixed type of pd.Series to sting to store as h5mu.
-        """
-        if len(self._cols_to_stringify) == 0:
-            return df
+    def _extra_column_names_for(self, header: frozenset[str]) -> dict[str, str]:
+        """Raw column -> the ``.var`` name an extra column is carried under; refuses a column the
+        table does not have, a name the reader writes (``decoy`` is written last), and two columns
+        that would be carried under one name."""
+        reserved_names = set(self.used_feature_cols) | {DECOY_COLUMN}
+        # A vendor's own "PEP" is the posterior error probability the reader writes as "pep".
+        if "pep" in reserved_names:
+            reserved_names.add("PEP")
+        carried: dict[str, str] = {}
+        for raw_column in self._extra_columns:
+            if raw_column not in header:
+                raise ValueError(f"extra column {raw_column!r} is not in the table header")
+            if raw_column in reserved_names:
+                raise ValueError(
+                    f"extra column {raw_column!r} is a name the reader already writes to .var; it is there already"
+                )
+            # Later steps read the accessions from the first of these columns they find, so a raw
+            # column carried under one of them would be read in place of the parsed accessions.
+            if raw_column in ACCESSION_COLUMN_PREFERENCE:
+                raise ValueError(
+                    f"extra column {raw_column!r} is a name msmu reads protein accessions from "
+                    f"({', '.join(ACCESSION_COLUMN_PREFERENCE)}); the engine's protein group is carried as "
+                    "'engine_protein_group'"
+                )
+            # h5py uses "/" as its group separator, so such a name could not be written.
+            var_name = raw_column.replace("/", "_")
+            if var_name in carried.values():
+                taken_by = next(column for column, name in carried.items() if name == var_name)
+                raise ValueError(f"extra columns {taken_by!r} and {raw_column!r} would both be carried as {var_name!r}")
+            carried[raw_column] = var_name
+        return carried
 
-        df = df.copy()
-        for col in self._cols_to_stringify:
-            if col in df.columns:
-                df[col] = df[col].astype(str)
-
-        return df
-
-    @staticmethod
-    def _make_h5_safe_varm_columns(search_result_df: pd.DataFrame) -> pd.DataFrame:
-        """Rewrite ``varm['search_result']`` column names that h5py cannot use as dataset keys.
-
-        h5py uses ``/`` as its group-path separator, so a column whose NAME contains ``/`` cannot
-        be written as an h5 dataset -- ``mdata.write_h5mu(...)`` raises "Forward slashes are not
-        allowed in keys". The raw search result kept in varm preserves the search engine's original
-        column names, several of which contain ``/`` (MaxQuant ``MS/MS Scan Number``, FragPipe
-        ``Observed M/Z``, ...), so without this every such read is unserialisable.
-
-        Replaces ``/`` with ``_`` in the offending names only. Column *values* and every ``/``-free
-        name are left untouched; a rewrite that would collide with an existing name gets a numeric
-        suffix so the frame keeps unique columns (anndata rejects duplicates).
-        """
-        column_names = [str(name) for name in search_result_df.columns]
-        if not any("/" in name for name in column_names):
-            return search_result_df
-
-        # "/"-free names are already h5-safe and are kept verbatim; only "/"-bearing names are
-        # rewritten, and a rewrite disambiguates against every name already taken.
-        used_names: set[str] = {name for name in column_names if "/" not in name}
-        renamed_columns: list[str] = []
-        for name in column_names:
-            if "/" not in name:
-                renamed_columns.append(name)
-                continue
-            safe_name = name.replace("/", "_")
-            if safe_name in used_names:
-                suffix = 1
-                while f"{safe_name}_{suffix}" in used_names:
-                    suffix += 1
-                safe_name = f"{safe_name}_{suffix}"
-            used_names.add(safe_name)
-            renamed_columns.append(safe_name)
-
-        # We own this frame (a per-read temporary), so rename in place -- assigning .columns swaps
-        # only the column index, not the (potentially multi-GB) data blocks.
-        search_result_df.columns = renamed_columns
-        return search_result_df
-
-    def _read_config_file(self):
-        raise NotImplementedError("_read_config_file method needs to be implemented in inherited class.")
+    def _carry_extra_columns(self, identification_df, norm_identification_df: pd.DataFrame) -> pd.DataFrame:
+        """Append the extra columns to the feature frame from the raw table, row for row: every
+        reader builds its feature frame in the raw table's row order."""
+        if not self._extra_columns:
+            return norm_identification_df
+        if not self._extra_column_names:
+            self._extra_column_names = self._extra_column_names_for(frozenset(identification_df.columns))
+            self.used_feature_cols.extend(self._extra_column_names.values())
+        for raw_column, var_name in self._extra_column_names.items():
+            norm_identification_df[var_name] = _extra_column_values(identification_df.get_column(raw_column))
+        return norm_identification_df
 
     def _import_search_results(self) -> dict:
         output_dict: dict = dict()
@@ -312,6 +382,7 @@ class SearchResultReader:
             identification_df
         )  # this will be method overriden in inherited class
         norm_identification_df = norm_identification_df.rename(columns=self._feature_rename_dict)
+        norm_identification_df = self._carry_extra_columns(identification_df, norm_identification_df)
         norm_identification_df = self._make_unique_index(norm_identification_df)
 
         return norm_identification_df
@@ -358,13 +429,13 @@ class SearchResultReader:
 
     def _make_mudata_input(self) -> MuDataInput:
         """
-        Creates a MuDataInput object containing raw (.varm)and normalized psm (.var) and quantification (.X) DataFrames.
+        Creates a MuDataInput object holding the normalized psm (.var) and quantification (.X) DataFrames.
 
         Returns:
-            MuDataInput: A MuDataInput object with raw and normalized data.
+            MuDataInput: A MuDataInput object with the normalized data.
         """
         raw_dict: dict = self._import_search_results()
-        # Avoid an eager full copy; normalization already copies internally.
+        # The raw frame is read only; nothing of it is kept beyond the columns .var takes.
         raw_identification_df: pd.DataFrame = raw_dict["identification"]
 
         norm_identification_df: pd.DataFrame = self._normalise_identification_df(raw_identification_df)
@@ -375,57 +446,46 @@ class SearchResultReader:
         else:
             quantification_df = raw_dict["quantification"] if self.search_settings.quantification is not None else None
 
-        if self.search_settings.has_decoy and "decoy" not in self.used_feature_cols:
-            self.used_feature_cols.append("decoy")
+        # Decoys stay in the feature table next to the targets, marked by the decoy column.
+        if DECOY_COLUMN not in self.used_feature_cols:
+            self.used_feature_cols.append(DECOY_COLUMN)
 
+        # One column order whatever the engine: the shared vocabulary first, an engine's own after.
         used_feature_cols = list(dict.fromkeys(self.used_feature_cols))
-        norm_identification_df = norm_identification_df.loc[:, used_feature_cols]
-
-        target_mask = np.ones(len(norm_identification_df), dtype=bool)
-
-        if self.search_settings.has_decoy:
-            if "decoy" not in norm_identification_df.columns:
-                logger.error("Decoy column is expected but not found in the identification DataFrame.")
-                raise ValueError("Decoy column is expected but not found in the identification DataFrame.")
-            else:
-                target_df, decoy_df = self._separate_decoy_df(norm_identification_df)
-                target_mask = norm_identification_df["decoy"].eq(0).to_numpy()
-                logger.debug("Decoy entries separated: %s", decoy_df.shape)
-        else:
-            target_df = norm_identification_df.copy()
-            decoy_df = None
-
-        if self._drop_search_result:
-            # Keep only index alignment when raw search_result is not stored.
-            raw_identification_df = pd.DataFrame(index=target_df.index)
-        else:
-            # The raw frame is stored in varm, which must be pandas. It is always a polars frame
-            # here (the transforms consumed it as polars) -- convert once at this seam.
-            raw_identification_df = raw_identification_df.to_pandas()
-            raw_identification_df = raw_identification_df.copy()
-            raw_identification_df.index = norm_identification_df.index
-            # Keep raw and normalized rows in strict positional sync.
-            raw_identification_df = raw_identification_df.iloc[target_mask, :].copy()
+        used_feature_cols = [name for name in VAR_COLUMNS_IN_ORDER if name in used_feature_cols] + [
+            name for name in used_feature_cols if name not in VAR_COLUMNS_IN_ORDER
+        ]
+        norm_identification_df = self._mark_decoy_features(norm_identification_df.loc[:, used_feature_cols])
 
         norm_quant_df = self._normalise_quantification_df(quantification_df) if quantification_df is not None else None
 
         mudata_input: MuDataInput = MuDataInput(
-            raw_identification_df=raw_identification_df,  # varm["search_result"]
-            norm_identification_df=target_df,  # var
+            norm_identification_df=norm_identification_df,  # var
             norm_quant_df=norm_quant_df,  # X
-            decoy_df=decoy_df,  # decoy entries
         )
 
         return mudata_input
 
-    def _separate_decoy_df(self, norm_identification_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-        if "decoy" not in norm_identification_df.columns:
-            raise ValueError("Decoy column not found in identification DataFrame.")
+    @staticmethod
+    def _mark_decoy_features(norm_identification_df: pd.DataFrame) -> pd.DataFrame:
+        """Store the decoy column as 0/1 and prefix the accessions of the decoy rows.
 
-        decoy_df = norm_identification_df[norm_identification_df["decoy"] == 1].copy()
-        target_df = norm_identification_df[norm_identification_df["decoy"] == 0].copy()
+        Engines give the flag as integers, floats or booleans. A missing flag, from a file without
+        the engine's decoy column in a multi-file read, counts as a target.
+        """
+        is_decoy = norm_identification_df[DECOY_COLUMN].eq(1).fillna(False).to_numpy(dtype=bool)
+        norm_identification_df[DECOY_COLUMN] = is_decoy.astype(int)
+        # The decoy column decides the name: an engine that does not tag decoy entries, such as
+        # DIA-NN, would otherwise give a decoy the accession of its target.
+        accession_columns = ["proteins"]
+        if "engine_protein_group" in norm_identification_df.columns:
+            accession_columns.append("engine_protein_group")
+        for column in accession_columns:
+            norm_identification_df.loc[is_decoy, column] = norm_identification_df.loc[is_decoy, column].map(
+                add_decoy_prefix, na_action="ignore"
+            )
 
-        return target_df, decoy_df
+        return norm_identification_df
 
     def _update_default_adata_uns(self, adata: ad.AnnData) -> ad.AnnData:
         adata.uns.update(
@@ -439,47 +499,59 @@ class SearchResultReader:
         )
         return adata
 
+    def _build_identification_only_adata(self, identification_df: pd.DataFrame, obs_names: list) -> ad.AnnData:
+        """Build a modality of identifications only: ``.X`` is ``None``, the observations still listed.
+
+        ``.X is None`` is msmu's "no quantification" contract (the rollups summarise identifications
+        alone; steps that need intensities refuse it). The observations come from the runs or samples
+        the read found, so ``.obs`` is the same as when the modality carries a quantification.
+        """
+        identification_only_adata = ad.AnnData(
+            X=None,
+            obs=pd.DataFrame(index=pd.Index([str(name) for name in obs_names])),
+            var=identification_df,
+        )
+        identification_only_adata = self._update_default_adata_uns(identification_only_adata)
+        logger.info(
+            "The %s modality holds identifications only (.X is None); its identifications are in .var.",
+            self.search_settings.identification_level,
+        )
+        return identification_only_adata
+
     def _build_mudata(self, mudata_input: MuDataInput) -> md.MuData:
         adata_dict = {}
-
-        # Stringify only when raw search_result is materialized in varm.
-        if not self._drop_search_result:
-            for col in mudata_input.raw_identification_df.columns:
-                if mudata_input.raw_identification_df[col].dtype == "object" and col not in self._cols_to_stringify:
-                    self._cols_to_stringify.append(col)
-            mudata_input.raw_identification_df = self._stringify_cols(mudata_input.raw_identification_df)
-            # h5py forbids "/" in dataset keys, so a raw column name containing "/" (MaxQuant
-            # "MS/MS Scan Number", FragPipe "Observed M/Z", ...) makes varm['search_result']
-            # unwritable by mdata.write_h5mu(); rewrite those names to an h5-safe form.
-            mudata_input.raw_identification_df = self._make_h5_safe_varm_columns(
-                mudata_input.raw_identification_df
-            )
 
         # both feature and quantification are available in the same level
         if self.search_settings.quantification_level == self.search_settings.identification_level:
             if isinstance(mudata_input.norm_quant_df, SparseQuantFrame):
                 sparse_quant = mudata_input.norm_quant_df
-                common_index = mudata_input.norm_identification_df.index.intersection(sparse_quant.index)
-                mod_adata = ad.AnnData(
-                    X=sparse_quant.anndata_x(common_index),  # (samples x features) sparse, no dense pivot
-                    obs=pd.DataFrame(index=sparse_quant.columns),
-                    var=mudata_input.norm_identification_df.loc[common_index, :],
-                )
+                ident = mudata_input.norm_identification_df
+                if ident.index.equals(sparse_quant.index):
+                    # Built from one table in one order (the curated reader): take both as they are
+                    # instead of hashing millions of feature names to align them.
+                    mod_adata = ad.AnnData(
+                        X=sparse_quant.matrix.T.tocsr(),
+                        obs=pd.DataFrame(index=sparse_quant.columns),
+                        var=ident,
+                    )
+                else:
+                    common_index = ident.index.intersection(sparse_quant.index)
+                    mod_adata = ad.AnnData(
+                        X=sparse_quant.anndata_x(common_index),  # (samples x features) sparse, no dense pivot
+                        obs=pd.DataFrame(index=sparse_quant.columns),
+                        var=ident.loc[common_index, :],
+                    )
             else:
                 common_index = mudata_input.norm_identification_df.index.intersection(
                     mudata_input.norm_quant_df.index
                 )
-                # float32 to match msmu's .X convention (the other three .X builders below, the
+                # float32 to match msmu's .X convention (the quantification builder below, the
                 # sparse branch above, and read_diann's sparse output are all float32); without this
                 # the dense same-level path was the lone float64 producer.
                 mod_adata = ad.AnnData(mudata_input.norm_quant_df.loc[common_index, :].T.astype(np.float32))
                 mod_adata.var = mudata_input.norm_identification_df.loc[common_index, :]
-            if not self._drop_search_result:
-                mod_adata.varm["search_result"] = mudata_input.raw_identification_df.loc[common_index, :]
 
             mod_adata = self._update_default_adata_uns(mod_adata)
-            if mudata_input.decoy_df is not None:
-                mod_adata.uns["decoy"] = mudata_input.decoy_df
 
             if self.search_settings.quantification_level in ["psm", "precursor"]:
                 adata_dict["psm"] = mod_adata
@@ -488,33 +560,16 @@ class SearchResultReader:
 
         # only feature is available
         elif self.search_settings.quantification_level is None:
-            dummy_quantification_df = pd.DataFrame(
-                index=mudata_input.norm_identification_df.index,
-                columns=mudata_input.norm_identification_df["filename"].unique().tolist(),
-            )
-            mod_adata = ad.AnnData(dummy_quantification_df.T.astype(np.float32))
-            mod_adata.var = mudata_input.norm_identification_df
-            if not self._drop_search_result:
-                mod_adata.varm["search_result"] = mudata_input.raw_identification_df
-            mod_adata = self._update_default_adata_uns(mod_adata)
-            if mudata_input.decoy_df is not None:
-                mod_adata.uns["decoy"] = mudata_input.decoy_df
+            run_names = mudata_input.norm_identification_df["filename"].unique().tolist()
+            mod_adata = self._build_identification_only_adata(mudata_input.norm_identification_df, run_names)
 
             adata_dict["psm"] = mod_adata
 
         # feature and quantification are available in different levels
         # (e.g., feature: psm, quantification: peptide)
         else:
-            dummy_quantification_df = pd.DataFrame(
-                index=mudata_input.norm_identification_df.index,
-                columns=mudata_input.norm_quant_df.columns,
-            )
-            feat_adata = ad.AnnData(dummy_quantification_df.T.astype(np.float32))
-            feat_adata.var = mudata_input.norm_identification_df
-            if not self._drop_search_result:
-                feat_adata.varm["search_result"] = mudata_input.raw_identification_df
-            feat_adata = self._update_default_adata_uns(feat_adata)
-            feat_adata.uns["decoy"] = mudata_input.decoy_df
+            sample_names = mudata_input.norm_quant_df.columns.tolist()
+            feat_adata = self._build_identification_only_adata(mudata_input.norm_identification_df, sample_names)
 
             if self.search_settings.identification_level in ["psm", "precursor"]:
                 adata_dict["psm"] = feat_adata

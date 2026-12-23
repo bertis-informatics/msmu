@@ -12,6 +12,7 @@ def test_diann_make_needed_columns_sets_decoy_and_lengths():
     df = pd.DataFrame(
         {
             "Protein.Ids": ["sp|P1|P1_HUMAN"],
+            "Protein.Group": ["sp|P1|P1_HUMAN"],
             "Stripped.Sequence": ["ACDK"],
             "Modified.Sequence": ["ACDK"],
             "Run": ["sample.raw"],
@@ -19,6 +20,7 @@ def test_diann_make_needed_columns_sets_decoy_and_lengths():
             "Precursor.Id": ["ACDK2"],
             "RT": [10.5],
             "PEP": [0.01],
+            "Q.Value": [0.005],
             "Lib.Q.Value": [0.0],
             "Global.Q.Value": [0.01],
         }
@@ -27,6 +29,9 @@ def test_diann_make_needed_columns_sets_decoy_and_lengths():
     assert out["missed_cleavages"].iloc[0] == 1
     assert out["peptide_length"].iloc[0] == 4
     assert out["decoy"].iloc[0] == 0
+    # The run-specific Q.Value, not the experiment-wide Global.Q.Value.
+    assert out["Q.Value"].iloc[0] == 0.005
+    assert "Global.Q.Value" not in out.columns
 
 
 def test_sage_make_needed_columns_for_identification():
@@ -55,7 +60,7 @@ def test_sage_make_needed_columns_for_identification():
     assert out["stripped_peptide"].iloc[0] == "ACDEK"
     assert out["decoy"].iloc[0] == 1
     assert out["contaminant"].iloc[0] == 0
-    assert out["PEP"].iloc[0] == 10**-2
+    assert out["pep"].iloc[0] == 10**-2
 
 
 def test_tmt_sage_rename_dict_for_obs():
@@ -138,7 +143,7 @@ def test_fragpipe_tmt_reader_init_requires_identification_df():
 
 
 def test_fragpipe_lfq_quantification_columns():
-    reader = LfqFragPipeReader("id.tsv", "quant.tsv", drop_search_result=False)
+    reader = LfqFragPipeReader("id.tsv", "quant.tsv")
     df = pd.DataFrame(
         {
             "Modified Sequence": ["AA", "BB"],
@@ -153,12 +158,12 @@ def test_fragpipe_lfq_quantification_columns():
 
 
 def test_fragpipe_tmt_extract_quant_from_raw_keeps_only_channels():
-    reader = TmtFragPipeReader("id.tsv", pd.DataFrame(), drop_search_result=False)
+    reader = TmtFragPipeReader("id.tsv", pd.DataFrame())
     raw = pd.DataFrame(
         {
             "Spectrum": ["fileA.00010.00010.2", "fileA.00011.00011.2"],
             "Calculated Peptide Mass": [500.1, 510.2],
-            "observed mass": [500.0, 510.0],
+            "Observed Mass": [500.0, 510.0],
             "Hyperscore": [20.0, 25.0],
             "126": [100.0, 110.0],
             "127N": [200.0, 210.0],
@@ -172,7 +177,7 @@ def test_fragpipe_tmt_extract_quant_from_raw_keeps_only_channels():
 
 
 def test_fragpipe_tmt_rename_dict_for_obs():
-    reader = TmtFragPipeReader("id.tsv", pd.DataFrame(), drop_search_result=False)
+    reader = TmtFragPipeReader("id.tsv", pd.DataFrame())
     quant_df = pd.DataFrame(columns=["126", "127N"])
     rename = reader._make_rename_dict_for_obs(quant_df)
     assert rename["126"] == "TMT126"
@@ -187,6 +192,7 @@ def test_maxquant_make_needed_columns_for_identification():
             "Potential contaminant": ["", "+"],
             "Proteins": ["P1", "CON__P2"],
             "Leading proteins": ["REV__P3", "P4"],
+            "Leading razor protein": ["REV__P3", "P4"],
             "Sequence": ["AA", "BB"],
             "Modified sequence": ["_AA_", "_BB_"],
             "Length": [2, 2],
@@ -196,6 +202,7 @@ def test_maxquant_make_needed_columns_for_identification():
             "MS/MS Scan Number": [10, 20],
             "Retention time": [1.0, 2.0],
             "PEP": [0.01, 0.02],
+            "Score": [50.0, 60.0],
         }
     )
     out = reader._make_needed_columns_for_identification(pl.from_pandas(df))

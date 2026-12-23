@@ -1,8 +1,9 @@
+import numpy as np
 import pandas as pd
 import mudata as md
 from pathlib import Path
 
-from .._utils._anndata import _require_columns
+from .._utils._anndata import _get_target_feature_mask, _require_columns
 from .._utils._mudata import get_anndata_mod
 from .._core._blockdiag import to_dense_df
 
@@ -14,6 +15,9 @@ def write_flashlfq_input(mdata: md.MuData, filename: str | Path) -> None:
     Parameters:
         mdata: `MuData` object containing the data to export.
         filename: Path to the output FlashLFQ file.
+
+    Notes:
+        Decoy PSMs (`.var["decoy"] == 1`) are left out.
     """
     required_column_dict: dict[str, str] = {
         "filename": "File Name",
@@ -26,7 +30,7 @@ def write_flashlfq_input(mdata: md.MuData, filename: str | Path) -> None:
     }
 
     psm_adata = get_anndata_mod(mdata, "psm")
-    source_df: pd.DataFrame = psm_adata.var.copy()
+    source_df: pd.DataFrame = psm_adata.var.loc[_get_target_feature_mask(psm_adata.var)].copy()
 
     _require_columns(source_df, columns=list(required_column_dict), context="psm.var")
     source_df = source_df[required_column_dict.keys()]
@@ -39,6 +43,7 @@ def write_csv(
     mdata: md.MuData,
     modality: str,
     filename: str | Path,
+    *,
     sep: str,
     include: str | list[str] | None = None,
     exclude: str | list[str] | None = None,
@@ -55,6 +60,11 @@ def write_csv(
         include: List of columns to include.
         exclude: List of columns to exclude.
         quantification: Whether to include quantification data.
+
+    Notes:
+        The first column holds the feature names (`.var_names`), such as the protein group of a
+        `protein` modality. It is named after the index (`.var.index.name`) when it has a name,
+        `protein_group` for `protein` and `<modality>_id` otherwise.
     """
     df = to_readable(
         mdata,
@@ -63,7 +73,19 @@ def write_csv(
         exclude=exclude,
         quantification=quantification,
     )
-    df.to_csv(filename, sep=sep, index=False)
+    df.to_csv(filename, sep=sep, index=True, index_label=_feature_column_name(df, modality))
+
+
+# Name of the feature-name column a modality's CSV starts with, where `.var.index` has no name.
+_FEATURE_COLUMN_NAMES: dict[str, str] = {"protein": "protein_group"}
+
+
+def _feature_column_name(df: pd.DataFrame, modality: str) -> str:
+    """Name the column that carries the feature names, unique among the exported columns."""
+    name = str(df.index.name) if df.index.name is not None else _FEATURE_COLUMN_NAMES.get(modality, f"{modality}_id")
+    while name in df.columns:
+        name = f"{name}_id"
+    return name
 
 
 def write_pin(
@@ -97,19 +119,10 @@ def write_pin(
     if not isinstance(psm_adata.var, pd.DataFrame):
         raise TypeError("psm_adata.var should be pandas DataFrame")
 
-    target_df = psm_adata.var[pin_source_columns]
-    target_df["decoy"] = 0
-
-    if "decoy" in psm_adata.uns:
-        decoy_df = psm_adata.uns["decoy"].copy()
-        _require_columns(decoy_df, columns=[*pin_source_columns, "decoy"], context="psm.uns['decoy']")
-
-        pin_df = pd.concat([target_df, decoy_df], axis=0)
-    else:
-        pin_df = target_df
+    pin_df = psm_adata.var[pin_source_columns].copy()
     pin_df["SpecId"] = pin_df.index.astype(str)
     pin_df["Spectra"] = pin_df.index.astype(str)
-    pin_df["Label"] = pin_df["decoy"].apply(lambda x: -1 if x == 1 else 1)
+    pin_df["Label"] = np.where(_get_target_feature_mask(psm_adata.var), 1, -1)
     pin_df["ScanNr"] = pin_df["scan_num"].astype(int)
     pin_df["PepLen"] = pin_df["peptide_length"].astype(int)
 
@@ -145,6 +158,7 @@ def write_pin(
 def to_readable(
     mdata: md.MuData,
     modality: str,
+    *,
     include: str | list[str] | None = None,
     exclude: str | list[str] | None = None,
     quantification: bool = True,
@@ -156,7 +170,8 @@ def to_readable(
         modality: The modality to convert (e.g., `'psm'`, `'peptide'`, `'protein'`).
         include: List of columns to include.
         exclude: List of columns to exclude.
-        quantification: Whether to include quantification data.
+        quantification: Whether to include quantification data. A modality of identifications only
+            (`.X is None`, e.g., the `psm` of a label-free DDA read) has none, so only `.var` is returned.
 
     Returns:
         A `pandas` `DataFrame` in a human-readable format.
@@ -175,7 +190,7 @@ def to_readable(
         if isinstance(exclude, str):
             exclude = [exclude]
         df = df.drop(columns=exclude)
-    if quantification:
+    if quantification and adata.X is not None:
         quant_df = to_dense_df(adata).T
         df = pd.concat([df, quant_df], axis=1)
 

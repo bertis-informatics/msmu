@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 import pandas as pd
@@ -7,18 +8,22 @@ from . import label_info
 from ._base_reader import SearchResultReader, SearchResultSettings
 from .._utils.fasta import parse_uniprot_accession_group
 
+# psm.tsv has no decoy column, so decoys are recognised by the tag FragPipe puts in front of
+# decoy entries in its protein database.
+FRAGPIPE_DECOY_TAG = "rev_"
+
 
 class FragPipeReader(SearchResultReader):
     def __init__(
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
         label: Literal["tmt", "label_free"] | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
-        super().__init__(_drop_search_result=drop_search_result)
+        super().__init__(extra_columns=extra_columns)
         self.search_settings: SearchResultSettings = SearchResultSettings(
             search_engine="fragpipe",
             quantification="fragpipe",
@@ -38,7 +43,7 @@ class FragPipeReader(SearchResultReader):
             "Number of Missed Cleavages": "missed_cleavages",
             "Peptide": "stripped_peptide",
             "Calculated Peptide Mass": "calcmass",
-            "observed mass": "expmass",
+            "Observed Mass": "expmass",
             "Hyperscore": "score",
         }
 
@@ -95,6 +100,7 @@ class FragPipeReader(SearchResultReader):
 
         self.used_feature_cols.extend(
             [
+                "engine_protein_group",
                 "rt",
                 "calcmass",
                 "expmass",
@@ -147,11 +153,17 @@ class FragPipeReader(SearchResultReader):
         parsed_by_group = {group: parse_uniprot_accession_group(group) for group in uniq if group is not None}
         accession_map = {group: accession for group, (accession, _) in parsed_by_group.items()}
         contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
+        # FragPipe's razor protein, the one its quantification credits, parsed like the accessions.
+        unique_razor = identification_df.select("Protein").to_series().unique().to_list()
+        razor_accession_map = {group: parse_uniprot_accession_group(group)[0] for group in unique_razor if group is not None}
         out = identification_df.select(
             pl.col("Spectrum").str.split(".").list.get(0).alias("filename"),
             pl.col("Spectrum").str.split(".").list.get(1).cast(pl.Int64).alias("scan_num"),
             proteins_expr.replace_strict(accession_map, default=None).alias("proteins"),
+            pl.col("Protein").replace_strict(razor_accession_map, default=None).alias("engine_protein_group"),
             proteins_expr.replace_strict(contaminant_map, default=0).cast(pl.Int64).alias("contaminant"),
+            # Read the tag off the unparsed column: the parser removes it from the accession.
+            proteins_expr.str.contains(FRAGPIPE_DECOY_TAG, literal=True).cast(pl.Int64).alias("decoy"),
             pl.col("Modified Peptide").fill_null(pl.col("Peptide")).alias("peptide"),
             (pl.col("Retention") / 60.0).alias("rt"),  # convert to minutes
             pl.col("Peptide"),  # -> stripped_peptide
@@ -159,13 +171,9 @@ class FragPipeReader(SearchResultReader):
             pl.col("Peptide Length"),  # -> peptide_length
             pl.col("Number of Missed Cleavages"),  # -> missed_cleavages
             pl.col("Calculated Peptide Mass"),  # -> calcmass
-            pl.col("observed mass"),  # -> expmass
+            pl.col("Observed Mass"),  # -> expmass
             pl.col("Hyperscore"),  # -> score
-        ).with_columns(
-            pl.col("proteins").str.contains("rev_", literal=True).cast(pl.Int64).alias("decoy"),
         )
-        if out.select(pl.col("decoy").sum()).item() == 0:
-            self.search_settings.has_decoy = False
         return out.to_pandas()
 
 
@@ -174,20 +182,20 @@ class TmtFragPipeReader(FragPipeReader):
             self, 
             identification_file: str | Path, 
             identification_df: pd.DataFrame,
-            drop_search_result: bool = False,
+            extra_columns: Sequence[str] = (),
             ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
             label="tmt",
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.quantification_level = "psm"
 
     def _extract_quant_from_raw(self, raw_identification_df: pd.DataFrame) -> pd.DataFrame:
         # Real TMT channels only: raw columns that are neither FragPipe descriptors
         # (desc_cols) nor identification columns the reader renames (_feature_rename_dict
-        # keys, e.g., "observed mass"). Sourcing from the raw frame -- where those columns
+        # keys, e.g., "Observed Mass"). Sourcing from the raw frame -- where those columns
         # still carry their descriptor names -- avoids the old split's leak of renamed
         # identification cols (rt/calcmass/expmass/score) into quant. Re-indexed via
         # _make_unique_index (filename.scan_num) to align with the fresh feature frame.
@@ -221,16 +229,16 @@ class LfqFragPipeReader(FragPipeReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
         quantification_file: str | Path | None = None,
         quantification_df: pd.DataFrame | None = None,
+        extra_columns: Sequence[str] = (),
     ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
             quantification_file=quantification_file,
             quantification_df=quantification_df,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.label = "label_free"
         self.search_settings.ident_quant_merged = False

@@ -26,12 +26,13 @@ As a general `AnnData` object, each individual modality contains `.X`, `.var`, `
 
 - `.X` is a matrix holding the **quantification** data. It is dense for peptide- and protein-level
   modalities, and sparse where features belong to one run or one plex (see
-  [The quantification matrix](#the_quantification_matrix)).
-- `.var` is a `DataFrame` containing metadata of features for each level. As an example, `.var` in `psm` modality (for PSMs or precursors) contains information describing scan number, filename, PEP, q-value, etc., with `filename.scan` as index.
+  [The quantification matrix](#the_quantification_matrix)). A modality of identifications only,
+  such as the `psm` of a label-free DDA read, has `.X` set to `None`.
+- `.var` is a `DataFrame` containing metadata of features for each level. As an example, `.var` in `psm` modality (for PSMs or precursors) contains information describing scan number, filename, PEP (`pep`), q-value, etc., with `filename.scan` as index.
 - `.varm` is a dictionary-like structure to store additional per-feature matrices, such as boolean masks for filtering features.
 - `.obs` is a `DataFrame` containing metadata of samples, such as sample name, condition, replicate number, etc., with `filename` or `channel` as index.
 - `.obsm` is a dictionary-like structure to store additional per-sample matrices, such as PCA or UMAP coordinates.
-- `.uns` is a dictionary-like structure to store unstructured annotations, such as decoy features pulled from search results.
+- `.uns` is a dictionary-like structure to store unstructured annotations, such as the search engine and the labeling method.
 - `.layers` is a dictionary-like structure to store additional per-feature quantification matrices, such as imputed values. Some functions in `msmu` provide options to read from or write to `.layers`.
 
 ![AnnData stores one quantification matrix and its annotations; MuData groups PSM, peptide, and protein modalities.](../assets/anndata-mudata-structure.svg){ width="100%" }
@@ -59,62 +60,63 @@ Although different search tools return result files with heterogenous formats, t
 - Identification data - Identified features with associated annotations
 - Quantification data - Quantitative values for features across samples
 
-`read_*` functions in `msmu` extract the essential columns required for QC and downstream processing and migrate them into the `.var` of the `psm` modality. `read_*` functions are implemented in `msmu/_read_write/_reader_registry`
+[`read`](../reference/read.md) extracts the essential columns required for QC and downstream processing and migrates them into the `.var` of the `psm` modality; a rule document per search engine names the columns, so `software` is the only engine-specific argument.
 
-| Reader | Identification input | Required options / quantification | Created modalities |
+| Reader | Input | Options / quantification | Created modalities |
 | --- | --- | --- | --- |
-| [`read_sage`](../reference/read_sage.md) | `results.sage.tsv` | `label="tmt"` requires `quantification_file="tmt.tsv"`; `label="label_free"` uses `lfq.tsv` when available | TMT: `psm`; LFQ with quantification: `psm`, `peptide` |
-| [`read_diann`](../reference/read_diann.md) | `report.tsv` or `report.parquet` | Quantification is in the report; default `level="precursor"` | `psm` (including DIA precursor data) |
-| [`read_maxquant`](../reference/read_maxquant.md) | `evidence.txt` | `label="tmt"` or `"label_free"`, `acquisition="dda"`; quantification is in the file | TMT: `psm`; LFQ: `psm`, `peptide` |
-| [`read_fragpipe`](../reference/read_fragpipe.md) | `psm.tsv` | `label="tmt"` or `"label_free"`, `acquisition="dda"`; LFQ quantification uses `combined_modified_peptide.tsv` | TMT: `psm`; LFQ with quantification: `psm`, `peptide` |
-| [`read_delpi`](../reference/read_delpi.md) | DELPI output table | Quantification is in the table | `psm` |
+| [`read`](../reference/read.md) | Sage `results.sage.tsv`, DIA-NN `report.parquet`, MaxQuant `evidence.txt`, FragPipe `psm.tsv`, DelPi output, and any table an apb2 rule describes (Spectronaut, AlphaDIA, ...) | `software`; `quantification_file` for a separate quantity table (Sage `tmt.tsv`, `lfq.tsv`, FragPipe `combined_modified_peptide.tsv`) | `psm`; with a peptide quantity table also `peptide` |
 | [`read_h5mu`](../reference/read_h5mu.md) | Saved `.h5mu` file | None | Preserves saved modalities |
 
-Supply files, not output-directory placeholders. MaxQuant/FragPipe DIA and DIA-NN
-`level="protein_group"` are not implemented. Identification-only LFQ imports do not
+Supply files, not output-directory placeholders. Identification-only LFQ imports do not
 supply peptide intensities: add quantification with [`io.add_quant`](../reference/io/add_quant.md) as shown in the
 [FlashLFQ section of the DDA-LFQ tutorial](../tutorials/dda-lfq.ipynb#optional-quantification-with-flashlfq) before quantitative analysis.
 
+The engine-specific readers `read_sage`, `read_diann`, `read_maxquant`, `read_fragpipe` and
+`read_delpi` are deprecated; each warns with the `read` call that replaces it.
+
 - Inputs
     - `identification_file`: A file path to identification data
+    - `software`: the software that wrote the table (`sage`, `diann`, `maxquant`, `fragpipe`, `delpi`, or one apb2 packages a rule for)
     - `quantification_file`: A file path to quantification data (if applicable) (for tools outputting separate quantification files like Sage)
-    - `label`: used label (`tmt` or `label_free`)
-    - `acquisition`: required as `"dda"` for the implemented MaxQuant and FragPipe readers
-    - `drop_search_result` (Sage, DIA-NN, MaxQuant, DELPI; default `False`): skip keeping the raw search output in `.varm["search_result"]`. It is a full copy of the search table, so dropping it noticeably lowers memory and file size when you do not need to trace values back to the original columns.
+    - `version`: the software version, when the header alone cannot tell the rule variants apart
+    - `extra_columns`: vendor columns to carry into `.var` under their own names, beyond the ones every reader writes (a `/` in a name becomes `_`)
 - Output
     - `mudata`: Data ingested `MuData` object
-- Columns migrated into `mdata["psm"].var`
-    - `filename`, `peptide`(modified), `stripped_peptide`, `scan_num`, `proteins`, `missed_cleavages`, `peptide_length`, `charge`, `PEP`, `q_value`, `contaminant`
+- Columns migrated into `mdata["psm"].var`, in one order whatever the engine
+    - always: `proteins`, `peptide`(modified), `stripped_peptide`, `filename`, `charge`, `peptide_length`, `decoy`, `contaminant`
+    - when the engine provides them: `engine_protein_group`, `scan_num`, `missed_cleavages`, `expmass`, `calcmass`, `rt`, `pep`, `score`, `q_value`
+    - anything else the engine writes: ask for it with `extra_columns`
+- For DIA-NN, `q_value` is the run-specific `Q.Value`; see [DIA-NN reports](filter.md#dia-nn_reports)
+  for the experiment-wide q-values.
 - `proteins` holds parsed UniProt accessions in one canonical form across every reader,
-  `[rev_][Cont_]<accession>` (e.g., `P07339`, `Cont_P02769`), and `contaminant` flags whether any
-  member of the group carried a contaminant marker. See [Filter](filter.md#contaminants_and_decoys).
-- Decoy features are isolated from `.var` and stored in `.uns["decoy"]` for later use in FDR calculation.
+  `[decoy_][Cont_]<accession>` (e.g., `P07339`, `Cont_P02769`, `decoy_P07339`), and `contaminant`
+  flags whether any member of the group carried a contaminant marker. `decoy_` is set from the
+  decoy column. See [Filter](filter.md#contaminants_and_decoys).
+- `engine_protein_group` is the protein group the engine assigned (DIA-NN `Protein.Group`, MaxQuant
+  `Leading razor protein`, FragPipe `Protein`), used by `infer_protein(method="engine")`.
+- Decoy features stay in `.var`, marked by `decoy == 1`; `.uns["decoy"]` in older files is no
+  longer read.
 - Quantification data for **LFQ (DDA)** is stored in `peptide` modality.
-- Raw information from a search tool is stored in `mdata["psm"].varm["search_result"]`
+- The raw search table is not kept; `extra_columns` carries the vendor columns you need.
 
 ```python
-mdata = mm.read_sage(
-    identification_file="path/to/results.sage.tsv",
-    quantification_file="path/to/tmt.tsv",
-    label="tmt",  # or "label_free"
+mdata = mm.read(
+    "path/to/results.sage.tsv",
+    software="sage",
+    quantification_file="path/to/tmt.tsv",  # or lfq.tsv; omit for identification only
 )
 
-mdata = mm.read_diann(
-    identification_file="path/to/report.tsv",
+mdata = mm.read("path/to/report.parquet", software="diann")
+
+mdata = mm.read("path/to/evidence.txt", software="maxquant")  # TMT channels or LFQ Intensity in psm
+
+mdata = mm.read(
+    "path/to/psm.tsv",
+    software="fragpipe",
+    quantification_file="path/to/combined_modified_peptide.tsv",  # LFQ; omit for TMT
 )
 
-mdata = mm.read_maxquant(
-    identification_file="path/to/evidence.txt",
-    label="tmt",  # or "label_free"
-    acquisition="dda",  # DIA is not implemented for this reader
-)
-
-mdata = mm.read_fragpipe(
-    identification_file="path/to/output_file/psm.tsv",
-    quantification_file="path/to/quantification_file/combined_modified_peptide.tsv", # for LFQ
-    label="label_free",
-    acquisition="dda",
-)
+mdata = mm.read("path/to/pmsm_results.tsv", software="delpi")
 ```
 
 ## The quantification matrix
@@ -138,7 +140,7 @@ fixes both the shape of the matrix and how `msmu` stores it.
 each one is the same grid seen as storage: the outline is every cell, the fill is what `.X` really
 keeps — a dense array allocates every slot, including the struck-through empty ones, while a sparse
 one keeps only the colored cells and stops. For label-free DDA the quantification arrives at peptide level, so the
-`peptide` modality carries it and `psm` keeps identifications only.*
+`peptide` modality carries it and `psm` keeps identifications only, with `.X` left `None`.*
 
 **Multi-plex TMT.** Before splitting, the observations are the `C` reporter channels, so row `126` stands for a
 different sample in every plex. [`split_tmt()`](../reference/pp/split_tmt.md) relabels them into `C x n_set` distinct `channel_set`
@@ -147,7 +149,7 @@ matrix **block diagonal** with `C x m_k` blocks and `1/n_set` of it measurable.
 
 **DIA.** The feature id carries the run (`.var.index` is `run.precursor`), so a feature has **exactly one
 measurable cell** — the degenerate case where every block is a single row, with `1/n_run`
-measurable. Each report row maps to one cell, so [`read_diann()`](../reference/read_diann.md) writes them straight into the
+measurable. Each report row maps to one cell, so [`read()`](../reference/read.md) writes them straight into the
 sparse store and no wide table is built.
 
 Both grouped forms keep only the observed cells, in a `scipy` sparse `.X`.
@@ -164,8 +166,8 @@ Summarization removes the grouping — a peptide is one feature across every run
 cells are all measurable — and peptide- and protein-level modalities are dense again:
 
 ```python
-mdata = mm.read_diann(identification_file="path/to/report.parquet")
-mdata["psm"].X          # <6x5038 sparse matrix ...>, 5,037 stored cells (16.7%)
+mdata = mm.read("path/to/report.parquet", software="diann")
+mdata["psm"].X          # <6x5069 sparse matrix ...>, 5,068 stored cells (16.7%)
 
 mdata = mm.pp.to_peptide(mdata)
 mdata["peptide"].X      # dense ndarray
@@ -193,7 +195,7 @@ mdata = mm.pp.log2_transform(mdata, modality="peptide")
 mdata = mm.pp.normalise(mdata, modality="peptide", method="median")
 ```
 
-These functions copy the input, as do [`pp.add_filter`](../reference/pp/add_filter.md), [`pp.apply_filter`](../reference/pp/apply_filter.md),
+These functions copy the input, as do [`pp.filter`](../reference/pp/filter.md), [`pp.add_filter`](../reference/pp/add_filter.md), [`pp.apply_filter`](../reference/pp/apply_filter.md),
 [`pp.attach_sdrf`](../reference/pp/attach_sdrf.md), [`pp.apply_sdrf_to_obs`](../reference/pp/apply_sdrf_to_obs.md), [`pp.infer_protein`](../reference/pp/infer_protein.md), [`pp.to_peptide`](../reference/pp/to_peptide.md),
 [`pp.to_protein`](../reference/pp/to_protein.md), [`tl.pca`](../reference/tl/pca.md), and [`tl.umap`](../reference/tl/umap.md). Ignoring their return value discards the
 processed copy. Consult the API reference for other operations rather than assuming

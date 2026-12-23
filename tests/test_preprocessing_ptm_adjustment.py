@@ -108,6 +108,40 @@ def test_site_spanning_two_quantified_groups_is_left_unadjusted():
     assert _statuses(ptm, global_mdata) == {"P3|S30;P9|S45": ADJUSTMENT_STATUS_SHARED_GROUPS}
 
 
+def _make_global_with_engine_groups(quantified_groups: list[str], protein_map_rows: list[tuple[str, str]]) -> MuData:
+    """Global container inferred with method="engine": an accession appears with each protein group it is in."""
+    global_mdata = _make_global(quantified_groups=quantified_groups, accession_to_group={})
+    global_mdata.uns["protein_map"] = pd.DataFrame(protein_map_rows, columns=["initial_protein", "protein_group"])
+    return global_mdata
+
+
+def test_a_row_kept_for_shared_peptides_is_never_a_denominator():
+    """to_protein(shared_peptide="keep") quantifies DIA-NN's P1;P2 next to P1, but infer_protein lists
+    P1 with its protein group only: the site on P1 is divided by P1, and P2, with no group of its own,
+    is not adjusted rather than divided by the mixture.
+    """
+    ptm = _make_ptm({"P1|S30": "P1", "P2|S30": "P2"})
+    global_mdata = _make_global_with_engine_groups(["P1", "P1;P2"], [("P1", "P1")])
+
+    adjuster = PTMProteinAdjuster(ptm, global_mdata, ptm_mod="phospho_site", global_mod="protein")
+
+    assert adjuster.resolution["adjustment_status"].to_dict() == {
+        "P1|S30": ADJUSTMENT_STATUS_ADJUSTED,
+        "P2|S30": ADJUSTMENT_STATUS_NO_GLOBAL_GROUP,
+    }
+    assert adjuster.resolution.loc["P1|S30", "denominator_group"] == "P1"
+
+
+def test_an_accession_in_two_engine_groups_neither_containing_the_other_leaves_the_site_unadjusted():
+    """P1;P2 and P2;P3 overlap without one explaining the other, so P2 has no single denominator."""
+    ptm = _make_ptm({"P2|S30": "P2"})
+    global_mdata = _make_global_with_engine_groups(
+        ["P1;P2", "P2;P3"], [("P1", "P1;P2"), ("P2", "P1;P2"), ("P2", "P2;P3"), ("P3", "P2;P3")]
+    )
+
+    assert _statuses(ptm, global_mdata) == {"P2|S30": ADJUSTMENT_STATUS_SHARED_GROUPS}
+
+
 def test_group_without_quantification_is_reported_separately():
     """The accession maps to a group, but that group never reached the protein matrix."""
     ptm = _make_ptm({"P5|S10": "P5"})

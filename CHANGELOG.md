@@ -6,6 +6,101 @@ from git tags via setuptools-scm.
 
 ## [Unreleased]
 
+### Added
+
+- **`agg_method="robust"`** in `to_peptide`, `to_protein` and `to_ptm`: the robust summarization of
+  Sticker et al. (2020), the same method as `MsCoreUtils::robustSummary`. Peptides seen in one
+  condition only cannot outvote the peptides that link the conditions.
+- **`to_peptide` accepts the matrix rollups** `median_polish`, `directlfq` and `robust`, over
+  precursors (label-free) or PSMs within a plex (TMT).
+- **Evidence counts.** `to_peptide` adds `count_precursor`, `count_run` and
+  `count_psm_quantified` / `count_precursor_quantified`; `to_protein` adds
+  `count_peptide_quantified`, `count_run` and `residual`, the median absolute residual of the
+  peptides around the protein profile. The quantification counts are also layers.
+- **`mm.read` reads any long search-result table a rule document describes**: Sage, DIA-NN,
+  MaxQuant, FragPipe and DelPi with the rules msmu ships, and the engines apb2 packages rules for
+  (Spectronaut, AlphaDIA, ...). `extra_columns` carries other vendor columns.
+- **`engine_protein_group` and `infer_protein(method="engine")`**: the engine's own protein groups,
+  for reports without decoys.
+- **`to_protein(shared_peptide="keep")`** rolls up the shared peptides as rows of their own.
+- **`mm.pp.filter`** filters on `.var`, `.obs`, `.varm`, `.obsm` or a layer in one call.
+- **A wide `precursor` modality is summarized like `psm` (experimental).**
+- **QC plots take `include_decoy=True`.**
+- **`add_meta(set_index=...)`** names the samples from a column.
+
+### Changed
+
+- **Rollups default to `robust`.** `agg_method=None` chooses `robust` for log2 data of two or
+  more samples, label-free or TMT, and `median` for linear intensities or a single sample.
+  **Breaking**: pass `agg_method="median"` (`"median_polish"` in `to_ptm` for TMT) for the earlier
+  result.
+- **The posterior error probability is `pep`**, not `PEP`. **Breaking** for `var["PEP"]` and
+  `filter(column="PEP")`; `read_h5mu` renames it in older files and recorded histories replay.
+- **Arguments after the data are keyword-only.** **Breaking** for positional calls, which raise
+  `TypeError`; `normalise` takes `modality` second.
+- **`correct_batch_effect(category=...)` is `batch_key=`.** **Breaking**; recorded histories
+  replay.
+- **A read of identifications only leaves `.X` as `None`.** **Breaking** for `to_df()` on such a
+  modality; read `.var`.
+- **msmu needs Python 3.13.**
+- **apb-catalog is a required dependency**; the `msmu[apb]` extra is gone.
+- **Peptides, protein groups and PTM sites carry `contaminant`.**
+- **DIA-NN's `q_value` is the run-specific `Q.Value`**; `Global.Q.Value` and `Global.PG.Q.Value`
+  come with `extra_columns`.
+- **A DIA `psm` modality gives no `count_psm`**; `count_precursor` and `count_run` replace it.
+- **Every reader writes the same `.var` columns in the same order**, and the raw search table is
+  no longer kept in `.varm["search_result"]` (`drop_search_result` is gone).
+- **Decoys are `.var` rows next to the targets** (`decoy == 1`), with the `decoy_` accession
+  prefix; analyses of the quantification leave them out.
+- **`peptide_type` is decided by one rule for every protein group.**
+- **`top_n` ranks after the purity filter and breaks ties** by `pep`, then table order.
+- **`tl.umap` is reproducible**: `random_state=0` by default.
+- **`apply_sdrf_to_obs(set_index=...)` stores the sample names as strings.**
+- **Rollups skip the identification columns their input lacks** instead of raising `KeyError`.
+- **Rollups, `read` and `MuData` copies are faster and use less memory.**
+- Steps whose output changed (`to_peptide`, `to_protein`, `to_ptm` with the new columns) fail the
+  output-hash check of a history recorded earlier; replay it with `verify=False`.
+
+### Deprecated
+
+- **`read_sage`, `read_diann`, `read_maxquant`, `read_fragpipe` and `read_delpi`**; use `read`.
+- **`add_filter` and `apply_filter`**; use `filter`.
+- **`utils.reindex_obs`**; use `add_meta(set_index=...)`.
+- **`infer_protein`'s `modality`, `protein_colname` and `peptide_colname`.**
+
+### Removed
+
+- **`mm.merge_mudata`**; use `mm.dt.concat`.
+- **`normalise`'s `batch_key`, `fraction_key` and `fraction`**; use `group_obs` and `group_var`.
+- **`run_de`'s `_force_resample`.**
+- **The `mm.dt` decoy-table paths** (`.uns["decoy"]`).
+
+### Fixed
+
+- `write_csv` writes the feature names.
+- `run_de(expr=None)` leaves out samples without a group.
+- `to_ptm(top_n=...)` no longer fails with `KeyError: 'ptm_site'`.
+- AlphaDIA's retention time is read in minutes with apb-catalog 0.1.8 and later.
+- Rollups summarise a modality without quantification; steps that need intensities refuse it with
+  a clear error; `plot_id` and `plot_var` count its identifications.
+- `agg_method="sum"` leaves a group with no observed value `NaN`, not 0.
+- `to_peptide` keeps absent cells of a sparse peptide quantification missing.
+- `to_peptide` and `to_ptm` raise errors that name the problem.
+- `read_maxquant` reads 0-based reporter columns; `read_fragpipe` reads `Observed Mass`;
+  `read_diann` reads an empty `Protein.Ids` and names a run read from two files.
+- `read(software="delpi")` reads the current DelPi output.
+- `read` warns when a rule's quantity column is missing, records the acquisition of DIA-NN
+  1.8/1.9 reports, and reads the charge as an integer; a history starting with `read` replays.
+- `apply_sdrf_to_obs(set_index=...)` keeps the other `.obs` columns.
+- `compute_precursor_isolation_purity` keeps every mzML file name.
+- `select_repr_protein` handles decoy protein groups; `map_fasta` keeps the member order.
+- A `.varm` filter judges decoys on their own values.
+- A multi-file DIA-NN read keeps the rows of a file without a `Decoy` column, and DIA-NN decoys no
+  longer change the target protein groups.
+- Replacing a modality leaves the others as they are, and a replaced peptide modality keeps the
+  sample annotations.
+- Workflows resumed from a checkpoint replay with verification.
+
 ## [0.4.5] - 2026-10-28
 
 ### Changed

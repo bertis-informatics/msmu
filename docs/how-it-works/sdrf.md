@@ -23,10 +23,10 @@ container is reshaped, while `.obs` holds only what is well-defined per observat
 Use [`attach_sdrf()`](../reference/pp/attach_sdrf.md) to store the SDRF on the container:
 
 ```python
-mdata = mm.read_sage(
-    identification_file="data/sage_tmt/sage/results.sage.tsv",
+mdata = mm.read(
+    "data/sage_tmt/sage/results.sage.tsv",
+    software="sage",
     quantification_file="data/sage_tmt/sage/tmt.tsv",
-    label="tmt",
 )
 mdata = mm.pp.attach_sdrf(
     mdata,
@@ -104,9 +104,8 @@ its match key (a channel that spans 12 fraction rows takes its first), and every
 `MuData`-level `.obs`, `.X`, `.layers`, and `.obsm` move together.
 
 Observations absent from the SDRF — blank or reference channels, typically — are not dropped. They
-follow the matched ones in their original order with `NaN` metadata, and leave through
-[`add_filter()`](../reference/pp/add_filter.md) / [`apply_filter()`](../reference/pp/apply_filter.md)
-as before. Pass `order_obs=False` to keep the reader's order.
+follow the matched ones in their original order with `NaN` metadata, and leave through an `obs`
+[`filter()`](../reference/pp/filter.md). Pass `order_obs=False` to keep the reader's order.
 
 ### Naming samples with `set_index`
 
@@ -151,7 +150,8 @@ mm.pp.apply_sdrf_to_obs(mdata, set_index="characteristics[organism]")
 # ValueError: set_index 'characteristics[organism]' is not unique across psm.obs; cannot index.
 
 mm.pp.apply_sdrf_to_obs(mdata, set_index="comment[data file]")
-# ValueError: set_index 'comment[data file]' is neither a projectable SDRF column nor an obs column
+# ValueError: set_index 'comment[data file]' is not a column of psm.obs; it must be a projected SDRF column
+# (projectable, and named in columns when given) or an .obs column.
 ```
 
 On a multi-plex experiment, project and rename **after** [`split_tmt()`](../reference/pp/split_tmt.md), not before. The split
@@ -236,6 +236,7 @@ mdata = mm.pp.add_meta(
     format=None,            # optional, default None: for files, inferred from the extension
     metadata_on="channel",  # optional, default None: metadata column to match on (default: its index)
     obs_columns=None,       # optional, default None: obs column to match on (default: the obs index)
+    set_index=None,         # optional, default None: keep obs.index unchanged
     validate_sdrf=True,     # optional, default True: only applies to SDRF input
     skip_ontology=True,     # optional, default True: skip ontology term lookups
 )
@@ -251,6 +252,11 @@ TMT129  TMT129     treat          1
 TMT130  TMT130     treat          2
 TMT131  TMT131     treat          3
 ```
+
+`set_index` renames the samples after the join, with the same rules as in `apply_sdrf_to_obs`:
+the column may come from the table or from `.obs`, and its values must be filled and unique.
+The old index is not kept as a column, unless it is joined to a table column (`metadata_on` without
+`obs_columns`).
 
 Every column of the table lands on `.obs` (and on the `MuData`-level `mdata.obs`). Matching is exact
 and there is no projectability rule — it is a plain join, so the table must already be one row per

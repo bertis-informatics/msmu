@@ -35,6 +35,7 @@ _COLUMNS = [
     "Precursor.Charge",
     "RT",
     "PEP",
+    "Q.Value",
     "Global.Q.Value",
     "Lib.Q.Value",
     "Decoy",
@@ -63,6 +64,7 @@ def _clean_frame() -> pd.DataFrame:
                     "Precursor.Charge": charge,
                     "RT": 10.0 + index,
                     "PEP": 0.001,
+                    "Q.Value": 0.001,
                     "Global.Q.Value": 0.001,
                     "Lib.Q.Value": 0.0,
                     "Decoy": 0,
@@ -118,3 +120,16 @@ def test_diann_multifile_optional_decoy_parity(tmp_path):
         "diann_multifile_decoy",
         ordered=False,
     )
+
+
+def test_diann_precursor_without_protein_group_reads(tmp_path):
+    """A blank Protein.Group (a precursor DIA-NN put in no group) is read as a missing engine group."""
+    frame = _clean_frame()
+    frame.loc[frame["Stripped.Sequence"] == "KKPTTTR", "Protein.Group"] = ""
+    path = tmp_path / "report.tsv"
+    _write(path, frame)
+
+    var = _read(path)["psm"].var
+    engine_group = var.set_index("stripped_peptide")["engine_protein_group"]
+    assert engine_group["KKPTTTR"].isna().all()
+    assert (engine_group.drop("KKPTTTR") == var.set_index("stripped_peptide")["proteins"].drop("KKPTTTR")).all()

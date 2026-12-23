@@ -37,15 +37,28 @@ def _pandas_column_names(header):
     return names
 
 
-def read_delimited(source, *, separator="\t", strings_only=False, pandas_headers=False) -> pl.DataFrame:
-    """Read file/URL values with Polars, retaining each caller's text-input contract."""
+def read_delimited_header(source, *, separator="\t") -> list[str]:
+    """The column names :func:`read_delimited` gives a table, read from its header alone."""
+    with open_source(source) as buffer:
+        return pl.read_csv(buffer, separator=separator, n_rows=0, infer_schema_length=0).columns
+
+
+def read_delimited(source, *, separator="\t", strings_only=False, pandas_headers=False, columns=None) -> pl.DataFrame:
+    """Read file/URL values with Polars, retaining each caller's text-input contract.
+
+    ``columns`` reads only those columns (names as :func:`read_delimited_header` gives them), in
+    the table's order; the others are neither parsed nor kept."""
     settings = dict(
         separator=separator,
         infer_schema_length=0 if strings_only else None,
         null_values=[""] if strings_only else _PANDAS_NA_VALUES,
     )
+    if columns is not None and pandas_headers:
+        raise ValueError("columns is not supported with pandas_headers")
     with open_source(source) as buffer:
         if not pandas_headers:
+            if columns is not None:
+                settings["columns"] = list(columns)
             return pl.read_csv(buffer, **settings)
 
         # Parse only the header as text; all data values and inference stay in Polars.
