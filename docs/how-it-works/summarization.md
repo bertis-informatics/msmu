@@ -25,7 +25,7 @@ The summarization process generally involves:
 
 - `median_polish`: Tukey's median polish, as R's `stats::medpolish` used by MSstats ([Choi et al. (2014)](#ref-choi-2014)).
 - `directlfq`: the DirectLFQ rollup ([Ammar et al. (2023)](#ref-ammar-2023)).
-- `robust`: the robust summarization of [Sticker et al. (2020)](#ref-sticker-2020), a Huber M-estimation of the same additive model, the same method as `MsCoreUtils::robustSummary`.
+- `robust`: the robust summarization of [Sticker et al. (2020)](#ref-sticker-2020), a Huber M-estimation of the same additive model, the same method as `MsCoreUtils::robustSummary`. A protein's level is the mean of its peptides' levels, so one weak peptide lowers it: read the values of different proteins against each other as a rough rank only.
 
 ### The default
 
