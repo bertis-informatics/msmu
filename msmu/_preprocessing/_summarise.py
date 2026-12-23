@@ -439,7 +439,7 @@ def to_protein(
     shared_peptide: Literal["discard", "keep"] = "discard",
     n_jobs: int = 1,
 ) -> md.MuData:
-    """Summarize peptide-level data to protein-level data. By default, uses every `unique` peptide (`shared_peptide="discard"`) per `protein_group` for quantification aggregation, with the robust summarization for label-free log2 data (see `agg_method`); `top_n` with `rank_method` restricts the rollup to the top-ranked peptides.
+    """Summarize peptide-level data to protein-level data. By default, uses every `unique` peptide (`shared_peptide="discard"`) per `protein_group` for quantification aggregation, with the robust summarization for log2 data (see `agg_method`); `top_n` with `rank_method` restricts the rollup to the top-ranked peptides.
 
     Parameters:
         mdata: `MuData` object containing Peptide-level data.

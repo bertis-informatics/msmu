@@ -6,6 +6,8 @@ from git tags via setuptools-scm.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 
 - **`agg_method="robust"`** in `to_peptide`, `to_protein` and `to_ptm`: the robust summarization of
@@ -572,7 +574,8 @@ metadata, one canonical accession form across readers, and sparse-in / sparse-ou
 - **`add_filter` accepted duplicate filter names**, letting one filter silently shadow another.
 - **`split_tmt` operated on the `feature` modality instead of `psm`.**
 
-[Unreleased]: https://github.com/bertis-informatics/msmu/compare/v0.4.5...dev
+[Unreleased]: https://github.com/bertis-informatics/msmu/compare/v0.5.0...dev
+[0.5.0]: https://github.com/bertis-informatics/msmu/compare/v0.4.5...v0.5.0
 [0.4.5]: https://github.com/bertis-informatics/msmu/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/bertis-informatics/msmu/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/bertis-informatics/msmu/compare/v0.4.2...v0.4.3
