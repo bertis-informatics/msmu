@@ -253,6 +253,8 @@ def _plan(history, sources, verify, *, check_files=True):
         if func.__name__ == "to_protein" and "_shared_peptide" in parameters:
             # Histories recorded while the argument was private.
             parameters["shared_peptide"] = parameters.pop("_shared_peptide")
+        if func.__name__ in ("to_peptide", "to_protein", "to_ptm"):
+            parameters.setdefault("n_jobs", 1)  # Histories recorded before n_jobs.
         if func.__name__ == "infer_protein":
             parameters.setdefault("method", "parsimony")  # Histories recorded before method.
         if func.__name__ in ("normalise", "normalize"):

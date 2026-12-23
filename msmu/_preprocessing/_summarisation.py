@@ -1346,7 +1346,11 @@ class Aggregator:
                 self._agg_method,
                 n_jobs=self._n_jobs,
             )
-            agg_quant_df = pd.DataFrame(estimates, index=groups, columns=sample_columns)
+            # The rollup returns the groups sorted by name; the aggregated identifications follow the
+            # groupby order, which for a categorical key (a column read back from an h5mu file) is the
+            # order of its categories.
+            group_order = grouped_quant.size().index
+            agg_quant_df = pd.DataFrame(estimates, index=groups, columns=sample_columns).reindex(group_order)
         elif self._agg_method == "sum":
             agg_quant_df = grouped_quant[sample_columns].sum(min_count=1)
         else:

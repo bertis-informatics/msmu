@@ -629,3 +629,35 @@ def test_batch_correction_recorded_with_category_replays_with_batch_key(tmp_path
     namespace = {}
     exec(script, namespace)
     assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+def test_rollup_history_recorded_before_n_jobs_still_replays(tmp_path):
+    """Histories recorded up to 0.4 hold no `n_jobs`; the rollups then ran in the calling process."""
+    source = tmp_path / "peptides.h5mu"
+    peptide = ad.AnnData(
+        X=np.array([[20.0, 22.0, 30.0], [20.5, 22.4, 33.0]]),
+        obs=pd.DataFrame(index=["a", "b"]),
+        var=pd.DataFrame(
+            {
+                "stripped_peptide": ["AAK", "CCR", "DDK"],
+                "protein_group": ["P1", "P1", "P2"],
+                "peptide_type": ["unique"] * 3,
+                "decoy": [0, 0, 0],
+            },
+            index=["AAK", "CCR", "DDK"],
+        ),
+    )
+    peptide.uns["level"] = "peptide"
+    md.MuData({"peptide": peptide}).write_h5mu(source)
+    with options(hashing=True):
+        original = mm.pv.log(mm.read_h5mu)(source)
+        original = mm.pp.to_protein(original, agg_method="median", calculate_q=False)
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "to_protein":
+            del event["parameters"]["n_jobs"]
+
+    assert compute_hash(replay(history, verify=True)) == compute_hash(original)
+    namespace = {}
+    exec(mm.pv.to_script(history, verify=True), namespace)
+    assert compute_hash(namespace["mdata"]) == compute_hash(original)
