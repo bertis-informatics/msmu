@@ -5,6 +5,7 @@ import logging
 import numpy as np
 import pandas as pd
 import pytest
+import scipy.sparse as sp
 from anndata import AnnData
 from mudata import MuData
 
@@ -721,6 +722,81 @@ def test_apply_sdrf_removes_runs_absent_from_the_sdrf_and_names_them(caplog, ord
     assert "removed 2 of 4 observation(s)" in caplog.text
     assert "['blank_2', 'blank_1']" in caplog.text
     assert list(mdata.obs_names) == ["blank_2", "a", "blank_1", "b"]
+
+
+def _runs_mdata(x_by_modality: dict, var_by_modality: dict, label: str) -> MuData:
+    mdata = MuData(
+        {
+            name: AnnData(X=x, obs=pd.DataFrame(index=["a", "b", "blank"]), var=var_by_modality[name])
+            for name, x in x_by_modality.items()
+        }
+    )
+    mdata.mod["psm"].uns["label"] = label
+    return mm.pp.attach_sdrf(mdata, _label_free_sdrf(["b", "a"]), validate=False)
+
+
+@pytest.mark.parametrize("matrix", ["identifications only", "dense", "sparse"])
+def test_apply_sdrf_removes_the_variables_found_only_in_a_removed_run(matrix):
+    psm_x = np.array([[1.0, np.nan, np.nan], [np.nan, 2.0, np.nan], [np.nan, np.nan, 3.0]])
+    psm_x = {
+        "identifications only": None,
+        "dense": psm_x,
+        "sparse": sp.csr_matrix(([1.0, 2.0, 3.0], ([0, 1, 2], [0, 1, 2])), shape=(3, 3)),
+    }[matrix]
+    peptide_x = np.array([[1.0, np.nan, np.nan], [2.0, np.nan, np.nan], [3.0, 4.0, np.nan]])
+    mdata = _runs_mdata(
+        {"psm": psm_x, "peptide": peptide_x},
+        {
+            "psm": pd.DataFrame({"filename": pd.Categorical(["a", "b", "blank"])}, index=["p1", "p2", "p3"]),
+            "peptide": pd.DataFrame(index=["shared", "blank_only", "never_quantified"]),
+        },
+        label="label_free",
+    )
+
+    out = mm.pp.apply_sdrf_to_obs(mdata, set_index="source name")
+
+    assert list(out.obs_names) == ["sample_b", "sample_a"]
+    assert list(out.mod["psm"].var_names) == ["p1", "p2"]
+    assert list(out.mod["peptide"].var_names) == ["shared", "never_quantified"]
+    assert list(out.var_names) == ["p1", "p2", "shared", "never_quantified"]
+    assert out.mod["peptide"].X[:, 0].tolist() == [2.0, 1.0]
+    kept = mm.pp.apply_sdrf_to_obs(mdata, drop_unmatched=False)
+    assert kept.n_vars == mdata.n_vars == 6
+
+
+def test_apply_sdrf_keeps_the_only_identification_of_a_peptide_quantified_in_the_remaining_runs():
+    mdata = _runs_mdata(
+        {"psm": None, "peptide": np.array([[1.0, 5.0, np.nan], [2.0, 6.0, np.nan], [3.0, 7.0, 8.0]])},
+        {
+            "psm": pd.DataFrame(
+                {
+                    "filename": ["a", "blank", "blank", "blank"],
+                    "peptide": ["AAK", "AAK", "CCR", "DDK"],
+                },
+                index=["AAK_a", "AAK_blank", "CCR_blank", "DDK_blank"],
+            ),
+            "peptide": pd.DataFrame(index=["AAK", "CCR", "DDK"]),
+        },
+        label="label_free",
+    )
+
+    out = mm.pp.apply_sdrf_to_obs(mdata)
+
+    # CCR was matched between runs into a and b; AAK has another PSM and DDK no value left
+    assert list(out.mod["psm"].var_names) == ["AAK_a", "CCR_blank"]
+    assert list(out.mod["peptide"].var_names) == ["AAK", "CCR"]
+
+
+def test_apply_sdrf_keeps_every_tmt_variable():
+    mdata = _make_mdata(["TMT126", "TMT127", "TMT131"])
+    psm = mdata.mod["psm"]
+    psm.X = np.array([[np.nan], [np.nan], [1.0]])
+    psm.uns["label"] = "tmt"
+    psm.var["filename"] = "fraction_1"
+
+    out = mm.pp.apply_sdrf_to_obs(mm.pp.attach_sdrf(mdata, _SDRF_TMT_FRAC, validate=False))
+
+    assert out.mod["psm"].shape == (2, 1)
 
 
 def test_apply_sdrf_set_index_works_with_an_empty_tmt_channel():

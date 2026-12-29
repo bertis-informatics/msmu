@@ -120,8 +120,11 @@ Check the names: a channel or file name misspelled in the SDRF removes a real sa
 `drop_unmatched=False` to keep these observations; they follow the matched ones with `NaN` metadata.
 When nothing matches the SDRF, nothing is removed.
 
-As with an `obs` [`filter()`](../reference/pp/filter.md), only the samples leave: `.var` keeps the
-identifications of a removed run.
+For label-free and DIA data, the PSMs, precursors, and peptides found only in a removed run are
+removed with it, so they do not count in the protein inference or the q-values that follow. TMT
+identifications stay, since every channel shares them. So do the PSMs of a peptide identified only in
+a removed run when a separate peptide table (Sage LFQ) has values for it in the remaining runs. Apply the SDRF before summarizing: counts
+already summarized are not recalculated.
 
 ### Naming samples with `set_index`
 

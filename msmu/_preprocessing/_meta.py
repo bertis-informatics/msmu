@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import Literal
 
 import mudata as md
+import numpy as np
 import pandas as pd
 import polars as pl
 from mudata import MuData
 
+from .._core._blockdiag import is_sparse
 from .._core._provenance import log_provenance
-from .._utils._mudata import copy_mudata, refresh_global_obs
+from .._utils._mudata import copy_mudata, refresh_global_obs, replace_modality
 from .._core._sources import open_source
 from .._core._tabular import read_delimited
 from .._tools import _sdrf_pipelines as sdrf_tools
@@ -222,9 +224,10 @@ def apply_sdrf_to_obs(
             observations absent from the SDRF, when kept, follow the matched ones in their current
             order. Default `True`; `False` keeps the reader's order.
         drop_unmatched: Remove the observations absent from the SDRF from every modality; a warning names
-            them. Only `.obs` is reduced: as with an `obs` [`filter`][msmu.pp.filter], `.var` keeps every
-            row. When no observation matches, none is removed. Default `True`; `False` keeps them with
-            missing metadata.
+            them. For label-free and DIA data the variables found only in a removed run go too: the PSMs or
+            precursors read from its file, and the features with values in removed runs only. The PSMs of a
+            peptide that a separate peptide table still quantifies stay when it has no others. When no
+            observation matches, none is removed. Default `True`; `False` keeps them with missing metadata.
 
     Returns:
         A copy of ``mdata`` with projected SDRF columns merged into each modality's `.obs` and, by
@@ -357,6 +360,7 @@ def _copy_aligned_to_sdrf(
     """
     rank_by_obs_name = _sdrf_rank_by_obs_name(mdata, sdrf, on=on)
     obs_names = list(mdata.obs_names)
+    dropped: list[str] = []
     if drop_unmatched and rank_by_obs_name:
         dropped = [obs_name for obs_name in obs_names if obs_name not in rank_by_obs_name]
         if dropped:
@@ -373,7 +377,68 @@ def _copy_aligned_to_sdrf(
         obs_names = sorted(obs_names, key=lambda obs_name: rank_by_obs_name.get(obs_name, len(sdrf)))
     if obs_names == list(mdata.obs_names):
         return copy_mudata(mdata)
-    return mdata[obs_names, :].copy()
+    out = mdata[obs_names, :].copy()
+    if dropped and _is_label_free(mdata):
+        _drop_variables_of_removed_runs(out, mdata, dropped)
+    return out
+
+
+def _is_label_free(mdata: MuData) -> bool:
+    """Whether the observations are runs. Only the reader's modality records the label, so any modality counts."""
+    labels = {adata.uns.get("label") for adata in mdata.mod.values()}
+    return "label_free" in labels and "tmt" not in labels
+
+
+def _drop_variables_of_removed_runs(out: MuData, mdata: MuData, removed_runs: list[str]) -> None:
+    """Remove from ``out``, in place, the variables of ``mdata`` that only the removed runs support.
+
+    A modality with one row per run and identification names the run in ``var["filename"]``. In the others
+    a variable spans the runs, so it goes when it had a value and none is left; one that never had a value
+    says nothing about the removed runs and stays.
+
+    With a separate peptide quantification (Sage LFQ), a peptide identified in a removed run only can have
+    values in the remaining runs, matched between runs. Its PSMs stay: they are its only identification,
+    and ``to_peptide`` drops a quantified peptide without one.
+    """
+    for modality, adata in list(mdata.mod.items()):
+        reduced = out.mod[modality]
+        if "filename" in adata.var.columns:
+            is_removed = adata.var["filename"].astype(str).isin(removed_runs).to_numpy()
+            if adata.X is None:
+                is_removed = is_removed & ~_is_only_identification_of_quantified_peptide(out, adata.var, is_removed)
+        elif adata.X is not None:
+            is_removed = _has_value(adata.X) & ~_has_value(reduced.X)
+        else:
+            continue
+        if not is_removed.any():
+            continue
+        replace_modality(out, modality, reduced[:, ~is_removed].copy())
+        logger.info(
+            "apply_sdrf_to_obs: removed %d of %d %s variable(s) found only in the removed runs",
+            int(is_removed.sum()),
+            adata.n_vars,
+            modality,
+        )
+
+
+def _is_only_identification_of_quantified_peptide(
+    out: MuData, var: pd.DataFrame, is_removed: np.ndarray
+) -> np.ndarray:
+    """Per PSM, whether its peptide has values in ``out`` but no PSM among the rows that stay."""
+    if "peptide" not in out.mod or out.mod["peptide"].X is None or "peptide" not in var.columns:
+        return np.zeros(len(var), dtype=bool)
+    peptide_adata = out.mod["peptide"]
+    quantified_peptides = peptide_adata.var_names[_has_value(peptide_adata.X)]
+    peptides = var["peptide"].astype(str)
+    return (peptides.isin(quantified_peptides) & ~peptides.isin(peptides[~is_removed])).to_numpy()
+
+
+def _has_value(matrix) -> np.ndarray:
+    """Per variable, whether any observation has a value; cells a sparse matrix does not store have none."""
+    if is_sparse(matrix):
+        cells = matrix.tocoo()
+        return np.bincount(cells.col[~np.isnan(cells.data)], minlength=matrix.shape[1]) > 0
+    return ~np.isnan(np.asarray(matrix, dtype=float)).all(axis=0)
 
 
 def _sdrf_rank_by_obs_name(mdata: MuData, sdrf: pd.DataFrame, *, on: str | None) -> dict[str, int]:
