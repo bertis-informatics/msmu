@@ -6,6 +6,13 @@ from git tags via setuptools-scm.
 
 ## [Unreleased]
 
+### Changed
+
+- **`apply_sdrf_to_obs` removes the TMT channels and runs absent from the SDRF** and names them in a
+  warning, so `set_index` works with empty channels. For label-free and DIA data, the identifications
+  found only in a removed run go with it. **Breaking**: pass `drop_unmatched=False` to keep
+  them with missing metadata. Recorded histories replay with the earlier behavior.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
