@@ -661,3 +661,25 @@ def test_rollup_history_recorded_before_n_jobs_still_replays(tmp_path):
     namespace = {}
     exec(mm.pv.to_script(history, verify=True), namespace)
     assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+def test_sdrf_history_recorded_before_drop_unmatched_keeps_the_unmatched_observations(tmp_path):
+    """Histories recorded up to 0.5.0 hold no `drop_unmatched`; observations absent from the SDRF then stayed."""
+    source = tmp_path / "runs.h5mu"
+    psm = ad.AnnData(X=np.ones((3, 1)), obs=pd.DataFrame(index=["a", "b", "blank"]), var=pd.DataFrame(index=["p1"]))
+    md.MuData({"psm": psm}).write_h5mu(source)
+    sdrf = tmp_path / "meta.sdrf.tsv"
+    sdrf.write_text("source name\tcomment[data file]\ns1\ta.raw\ns2\tb.raw\n")
+    with options(hashing=True):
+        original = mm.pv.log(mm.read_h5mu)(source)
+        original = mm.pp.attach_sdrf(original, sdrf, validate=False)
+        original = mm.pp.apply_sdrf_to_obs(original, drop_unmatched=False)
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "apply_sdrf_to_obs":
+            del event["parameters"]["drop_unmatched"]
+
+    assert compute_hash(replay(history, verify=True)) == compute_hash(original)
+    namespace = {}
+    exec(mm.pv.to_script(history, verify=True), namespace)
+    assert list(namespace["mdata"].obs_names) == ["a", "b", "blank"]
