@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../../assets/custom.css">
     
-    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1467,14 +1467,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../merge_mudata/" class="md-nav__link">
+      <a href="../../read/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    merge_mudata
+    read
   
 
     
@@ -1498,6 +1498,8 @@
   
     
     
+      
+        
       
         
       
@@ -1618,6 +1620,34 @@
     
   
     apply_filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    filter
   
 
     
@@ -3304,6 +3334,8 @@
       
         
       
+        
+      
     
     
     
@@ -3527,6 +3559,34 @@
     
   
     read_delpi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../io/read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    read
   
 
     
@@ -4131,13 +4191,29 @@
     <div class="doc doc-contents first">
 
         <p>Summarize PSM-level data to peptide-level data.</p>
+<p>The source is the <code>psm</code> modality, or a wide <code>precursor</code> modality when there is no <code>psm</code>
+(observations = runs, variables = precursors, one identification per run and precursor). A
+<code>MuData</code> holding both <code>psm</code> and <code>precursor</code> is rejected.</p>
+<p>Decoy features (<code>.var["decoy"] == 1</code>) are summarized with the targets into decoy peptides, and
+q-values are calculated from the targets and decoys together. Without decoys no q-values are
+calculated.</p>
+<p>A <code>precursor</code> source keeps its identification scores per run in layers. The peptide <code>pep</code> is the
+best value of the <code>pep</code> layer over the peptide's precursors and runs, and q-values are calculated
+from it as for <code>psm</code>. Without a <code>pep</code> layer only the quantification is summarized. <code>count_psm</code> is
+not produced.</p>
+<p>Evidence is counted in <code>.var</code>: <code>count_psm</code> (DDA and TMT <code>psm</code> only; a DIA row is one run's
+precursor), <code>count_precursor</code> (distinct charges), <code>count_run</code>, and the rows with a value used for
+the quantification after the purity and <code>top_n</code> masks (<code>count_psm_quantified</code>, or
+<code>count_precursor_quantified</code> without PSMs). The same inputs are counted per sample in the layer
+<code>count_psm</code> or <code>count_precursor</code>.</p>
+<p>A source without quantification (<code>.X is None</code>, e.g., a PSM table of identifications only) is
+summarized on its identifications alone, and the peptide <code>.X</code> is <code>None</code> too.</p>
 
 
 <details class="usage" open>
   <summary>Usage</summary>
   <p>mdata = mm.pp.to_peptide(
     mdata,
-    agg_method="median",
     purity_threshold=0.7,
     calculate_q=True,
 )</p>
@@ -4163,7 +4239,7 @@
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>MuData</code> object containing PSM-level data.</p>
+                <p><code>MuData</code> object containing PSM-level data (<code>psm</code>) or wide precursor-level data (<code>precursor</code>).</p>
               </div>
             </td>
             <td>
@@ -4191,15 +4267,15 @@
                 <code>agg_method</code>
             </td>
             <td>
-                  <code><span title="typing.Literal">Literal</span>[&#39;median&#39;, &#39;mean&#39;, &#39;sum&#39;]</code>
+                  <code><span title="typing.Literal">Literal</span>[&#39;median&#39;, &#39;mean&#39;, &#39;sum&#39;, &#39;median_polish&#39;, &#39;directlfq&#39;, &#39;robust&#39;] | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Aggregation method for quantification to use. One of <code>"median"</code>, <code>"mean"</code>, or <code>"sum"</code>. Defaults to <code>"median"</code>. The matrix rollups <code>"median_polish"</code> and <code>"directlfq"</code> are not offered here; they model per-peptide response factors and belong to the peptide-to-protein step (<a class="autorefs autorefs-internal" href="../to_protein/#msmu.pp.to_protein"><code>to_protein</code></a>).</p>
+                <p>Aggregation method for quantification to use. One of <code>"median"</code>, <code>"mean"</code>, <code>"sum"</code>, <code>"median_polish"</code>, <code>"directlfq"</code>, or <code>"robust"</code>. Defaults to <code>None</code>: <code>"robust"</code> for log2 quantification of two or more samples, and <code>"median"</code> for values that look like linear intensities or a single sample; the method used is logged. The column-wise reductions combine each sample's values independently. The matrix rollups fit a response factor per feature, so a peptide's value does not jump when the features observed change between samples. Features are built for the computation only: for label-free PSMs, one per peptide and charge (the median of its PSMs in each run); for TMT PSMs, each PSM, rolled up within its plex only -- align the plexes afterwards, e.g. with <a class="autorefs autorefs-internal" href="../correct_batch_effect/#msmu.pp.correct_batch_effect"><code>correct_batch_effect</code></a>; for a wide <code>precursor</code> modality, each precursor. They assume log2 quantification (apply <a class="autorefs autorefs-internal" href="../log2_transform/#msmu.pp.log2_transform"><code>log2_transform</code></a> first).</p>
               </div>
             </td>
             <td>
-                  <code>&#39;median&#39;</code>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -4266,6 +4342,22 @@
                   <code>True</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>n_jobs</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Number of worker processes for <code>"median_polish"</code>, <code>"directlfq"</code> and <code>"robust"</code>. The result does not depend on it. Defaults to <code>1</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -4316,7 +4408,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="October 28, 2026 07:31:56 UTC">October 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 29, 2026 04:47:11 UTC">December 29, 2026</span>
   </span>
 
     
@@ -4373,7 +4465,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tracking.off", "content.tabs.link", "content.code.copy", "navigation.path", "navigation.instant", "navigation.indexes"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   <script data-mkdocs-jupyter-mathjax="{&quot;url&quot;: &quot;https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js&quot;, &quot;version&quot;: 4}">

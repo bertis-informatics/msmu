@@ -108,7 +108,7 @@ with source_scope():
     event = {'id': 'd7d7ee38-b6ec-4a65-ac0f-845c73b26a5d', 'function': 'normalise', 'function_path': 'msmu._preprocessing._normalise.normalise', 'outputs': [{'id': 'eed8f2e0-d980-47bc-99b4-755b154bccac', 'role': 'return', 'type': 'MuData', 'hash': {'status': 'completed', 'algorithm': 'sha256', 'value': 'e6a8488bbcd091081e869bd2958382b0cee2e6b3c50ea483a80ddf90cf529d5d', 'normalization': 'msmu-v1'}}]}
     previous_head = [mm.pv.get_log(mdata)["head"]]
     _check_digest(mm.pv.compute_hash(mdata), {'id': '97c8ca99-0feb-4972-b662-17a12ed73357', 'role': 'arguments/mdata', 'type': 'MuData', 'hash': {'status': 'completed', 'algorithm': 'sha256', 'value': '0ef4d5e6e4660b4e912c3485256ff0bada571867023fe2ca1e6bf737babf7ab6', 'normalization': 'msmu-v1'}, 'source_event': '9ec14cc9-13e2-4fb0-8c60-4359840f58f4'}, event)
-    mdata = mm.pp.normalise(mdata=mdata, method='pairwise_median', modality='peptide', layer=None, group_obs=None, group_var=None, batch_key=None, fraction_key=None, fraction=False)
+    mdata = mm.pp.normalise(mdata=mdata, method='pairwise_median', modality='peptide', layer=None, group_obs=None, group_var=None)
     _verify_output(mdata, event, previous_head)
 
 # mm.pp.infer_protein

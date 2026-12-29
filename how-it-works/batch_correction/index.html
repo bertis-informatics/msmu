@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../assets/custom.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1545,14 +1545,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../reference/merge_mudata/" class="md-nav__link">
+      <a href="../../reference/read/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    merge_mudata
+    read
   
 
     
@@ -1574,6 +1574,8 @@
   
     
     
+      
+        
       
         
       
@@ -1694,6 +1696,34 @@
     
   
     apply_filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/pp/filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    filter
   
 
     
@@ -3322,6 +3352,8 @@
       
         
       
+        
+      
     
     
     
@@ -3545,6 +3577,34 @@
     
   
     read_delpi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/io/read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    read
   
 
     
@@ -4154,7 +4214,7 @@
     <span class="n">mdata</span><span class="p">,</span>
     <span class="n">modality</span><span class="o">=</span><span class="s2">"peptide"</span><span class="p">,</span>                      <span class="c1"># or "protein"</span>
     <span class="n">layer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                              <span class="c1"># layer to correct, default is .X</span>
-    <span class="n">category</span><span class="o">=</span><span class="s2">"batch"</span><span class="p">,</span>                        <span class="c1"># batch information column in .obs</span>
+    <span class="n">batch_key</span><span class="o">=</span><span class="s2">"batch"</span><span class="p">,</span>                       <span class="c1"># batch information column in .obs</span>
     <span class="n">method</span><span class="o">=</span><span class="s2">"gis"</span><span class="p">,</span>                            <span class="c1"># options: "median_center", "gis", "combat", "continuous"</span>
     <span class="n">gis_samples</span><span class="o">=</span><span class="p">[</span><span class="s2">"POOLED_1"</span><span class="p">,</span> <span class="s2">"POOLED_2"</span><span class="p">],</span>    <span class="c1"># GIS channel names (for TMT data only)</span>
     <span class="n">drop_gis</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>                           <span class="c1"># whether to drop GIS channels after correction. Default is True</span>
@@ -4165,7 +4225,7 @@
 <span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">correct_batch_effect</span><span class="p">(</span>
     <span class="n">mdata</span><span class="p">,</span>
     <span class="n">modality</span><span class="o">=</span><span class="s2">"peptide"</span><span class="p">,</span>
-    <span class="n">category</span><span class="o">=</span><span class="s2">"batch"</span><span class="p">,</span>
+    <span class="n">batch_key</span><span class="o">=</span><span class="s2">"batch"</span><span class="p">,</span>
     <span class="n">method</span><span class="o">=</span><span class="s2">"median_center"</span><span class="p">,</span>
 <span class="p">)</span>
 
@@ -4173,7 +4233,7 @@
 <span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">correct_batch_effect</span><span class="p">(</span>
     <span class="n">mdata</span><span class="p">,</span>
     <span class="n">modality</span><span class="o">=</span><span class="s2">"protein"</span><span class="p">,</span>
-    <span class="n">category</span><span class="o">=</span><span class="s2">"run_order"</span><span class="p">,</span>
+    <span class="n">batch_key</span><span class="o">=</span><span class="s2">"run_order"</span><span class="p">,</span>
     <span class="n">method</span><span class="o">=</span><span class="s2">"continuous"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
@@ -4183,7 +4243,7 @@
 <li><strong><code>gis</code></strong> — TMT/IRS. Needs the pooled reference (GIS) channels named in <code>gis_samples</code>, present in every plex. Assumes log-transformed input; normalizes each feature to its plex reference and restores the IRS geometric-mean scale.</li>
 <li><strong><code>median_center</code></strong> — removes each batch's per-feature median; assumes a balanced design (batch medians comparable). Works at any level.</li>
 <li><strong><code>combat</code></strong> — <code>inmoose</code>'s ComBat implementation; models batch location/scale and handles its own scaling (no separate restore).</li>
-<li><strong><code>continuous</code></strong> — lowess against an <strong>ordered</strong> covariate (e.g., run / acquisition order in <code>category</code>), not a nominal batch label.</li>
+<li><strong><code>continuous</code></strong> — lowess against an <strong>ordered</strong> covariate (e.g., run / acquisition order in <code>batch_key</code>), not a nominal batch label.</li>
 <li><strong>Output scale.</strong> Abundance on a shared (peptide/protein) matrix; reference-relative (ratio / centered) on a block-diagonal (raw split-PSM) matrix. The restore is a per-feature constant, so it does not change differential-expression contrasts — it only sets the abundance scale.</li>
 </ul>
 <h2 id="references">References</h2>
@@ -4219,7 +4279,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="October 28, 2026 06:50:48 UTC">October 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:03:52 UTC">December 21, 2026</span>
   </span>
 
     
@@ -4274,7 +4334,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking.off", "content.tabs.link", "content.code.copy", "navigation.path", "navigation.instant", "navigation.indexes"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   <script data-mkdocs-jupyter-mathjax="{&quot;url&quot;: &quot;https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js&quot;, &quot;version&quot;: 4}">

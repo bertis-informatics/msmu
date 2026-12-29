@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../assets/custom.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1606,14 +1606,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../reference/merge_mudata/" class="md-nav__link">
+      <a href="../../reference/read/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    merge_mudata
+    read
   
 
     
@@ -1635,6 +1635,8 @@
   
     
     
+      
+        
       
         
       
@@ -1755,6 +1757,34 @@
     
   
     apply_filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/pp/filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    filter
   
 
     
@@ -3383,6 +3413,8 @@
       
         
       
+        
+      
     
     
     
@@ -3606,6 +3638,34 @@
     
   
     read_delpi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/io/read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    read
   
 
     
@@ -4280,10 +4340,10 @@ through <a href="../../reference/pp/split_tmt/"><code>split_tmt()</code></a> and
 container is reshaped, while <code>.obs</code> holds only what is well-defined per observation.</p>
 <h2 id="store_the_original_sdrf">Store the original SDRF</h2>
 <p>Use <a href="../../reference/pp/attach_sdrf/"><code>attach_sdrf()</code></a> to store the SDRF on the container:</p>
-<div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read_sage</span><span class="p">(</span>
-    <span class="n">identification_file</span><span class="o">=</span><span class="s2">"data/sage_tmt/sage/results.sage.tsv"</span><span class="p">,</span>
+<div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read</span><span class="p">(</span>
+    <span class="s2">"data/sage_tmt/sage/results.sage.tsv"</span><span class="p">,</span>
+    <span class="n">software</span><span class="o">=</span><span class="s2">"sage"</span><span class="p">,</span>
     <span class="n">quantification_file</span><span class="o">=</span><span class="s2">"data/sage_tmt/sage/tmt.tsv"</span><span class="p">,</span>
-    <span class="n">label</span><span class="o">=</span><span class="s2">"tmt"</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">attach_sdrf</span><span class="p">(</span>
     <span class="n">mdata</span><span class="p">,</span>
@@ -4349,9 +4409,8 @@ to follow the SDRF rows instead: each observation takes the position of the firs
 its match key (a channel that spans 12 fraction rows takes its first), and every modality, the
 <code>MuData</code>-level <code>.obs</code>, <code>.X</code>, <code>.layers</code>, and <code>.obsm</code> move together.</p>
 <p>Observations absent from the SDRF — blank or reference channels, typically — are not dropped. They
-follow the matched ones in their original order with <code>NaN</code> metadata, and leave through
-<a href="../../reference/pp/add_filter/"><code>add_filter()</code></a> / <a href="../../reference/pp/apply_filter/"><code>apply_filter()</code></a>
-as before. Pass <code>order_obs=False</code> to keep the reader's order.</p>
+follow the matched ones in their original order with <code>NaN</code> metadata, and leave through an <code>obs</code>
+<a href="../../reference/pp/filter/"><code>filter()</code></a>. Pass <code>order_obs=False</code> to keep the reader's order.</p>
 <h3 id="naming_samples_with_set_index">Naming samples with <code>set_index</code></h3>
 <p>Straight from a reader, samples are named by whatever the instrument produced — TMT channels or
 run file names. <code>set_index</code> renames them to the SDRF's own sample identifier, so every plot,
@@ -4388,7 +4447,8 @@ including the columns that were not projectable.</p>
 <span class="c1"># ValueError: set_index 'characteristics[organism]' is not unique across psm.obs; cannot index.</span>
 
 <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">apply_sdrf_to_obs</span><span class="p">(</span><span class="n">mdata</span><span class="p">,</span> <span class="n">set_index</span><span class="o">=</span><span class="s2">"comment[data file]"</span><span class="p">)</span>
-<span class="c1"># ValueError: set_index 'comment[data file]' is neither a projectable SDRF column nor an obs column</span>
+<span class="c1"># ValueError: set_index 'comment[data file]' is not a column of psm.obs; it must be a projected SDRF column</span>
+<span class="c1"># (projectable, and named in columns when given) or an .obs column.</span>
 </code></pre></div>
 <p>On a multi-plex experiment, project and rename <strong>after</strong> <a href="../../reference/pp/split_tmt/"><code>split_tmt()</code></a>, not before. The split
 builds its <code>channel_set</code> observation names from the current observation names and starts the new modality with an
@@ -4472,6 +4532,7 @@ onto <code>.obs</code> by one metadata key and one observation key.</p>
     <span class="nb">format</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>            <span class="c1"># optional, default None: for files, inferred from the extension</span>
     <span class="n">metadata_on</span><span class="o">=</span><span class="s2">"channel"</span><span class="p">,</span>  <span class="c1"># optional, default None: metadata column to match on (default: its index)</span>
     <span class="n">obs_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>       <span class="c1"># optional, default None: obs column to match on (default: the obs index)</span>
+    <span class="n">set_index</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>         <span class="c1"># optional, default None: keep obs.index unchanged</span>
     <span class="n">validate_sdrf</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>     <span class="c1"># optional, default True: only applies to SDRF input</span>
     <span class="n">skip_ontology</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>     <span class="c1"># optional, default True: skip ontology term lookups</span>
 <span class="p">)</span>
@@ -4486,6 +4547,10 @@ TMT129  TMT129     treat          1
 TMT130  TMT130     treat          2
 TMT131  TMT131     treat          3
 </code></pre></div></p>
+<p><code>set_index</code> renames the samples after the join, with the same rules as in <code>apply_sdrf_to_obs</code>:
+the column may come from the table or from <code>.obs</code>, and its values must be filled and unique.
+The old index is not kept as a column, unless it is joined to a table column (<code>metadata_on</code> without
+<code>obs_columns</code>).</p>
 <p>Every column of the table lands on <code>.obs</code> (and on the <code>MuData</code>-level <code>mdata.obs</code>). Matching is exact
 and there is no projectability rule — it is a plain join, so the table must already be one row per
 observation. Observations with no matching row are left as <code>NaN</code> rather than raising, so check
@@ -4520,7 +4585,7 @@ not well-defined per observation.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="October 28, 2026 06:50:48 UTC">October 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 07:00:10 UTC">December 9, 2026</span>
   </span>
 
     
@@ -4575,7 +4640,7 @@ not well-defined per observation.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking.off", "content.tabs.link", "content.code.copy", "navigation.path", "navigation.instant", "navigation.indexes"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   <script data-mkdocs-jupyter-mathjax="{&quot;url&quot;: &quot;https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js&quot;, &quot;version&quot;: 4}">

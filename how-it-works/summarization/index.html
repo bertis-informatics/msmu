@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../assets/custom.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1098,10 +1098,21 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#missing_values_in_median_polish" class="md-nav__link">
+  <a href="#the_default" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Missing values in median polish
+        The default
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when_a_value_is_nan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a value is NaN
       
     </span>
   </a>
@@ -1114,10 +1125,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#identification_q-values_and_tied_peps" class="md-nav__link">
+  <a href="#evidence_counts" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Identification q-values and tied PEPs
+        Evidence counts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#identification_q-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Identification q-values
       
     </span>
   </a>
@@ -1623,14 +1645,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../reference/merge_mudata/" class="md-nav__link">
+      <a href="../../reference/read/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    merge_mudata
+    read
   
 
     
@@ -1652,6 +1674,8 @@
   
     
     
+      
+        
       
         
       
@@ -1772,6 +1796,34 @@
     
   
     apply_filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/pp/filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    filter
   
 
     
@@ -3400,6 +3452,8 @@
       
         
       
+        
+      
     
     
     
@@ -3623,6 +3677,34 @@
     
   
     read_delpi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/io/read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    read
   
 
     
@@ -4140,10 +4222,21 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#missing_values_in_median_polish" class="md-nav__link">
+  <a href="#the_default" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Missing values in median polish
+        The default
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when_a_value_is_nan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a value is NaN
       
     </span>
   </a>
@@ -4156,10 +4249,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#identification_q-values_and_tied_peps" class="md-nav__link">
+  <a href="#evidence_counts" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Identification q-values and tied PEPs
+        Evidence counts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#identification_q-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Identification q-values
       
     </span>
   </a>
@@ -4304,140 +4408,166 @@
 <li><strong>Feature selection</strong><br />
    Selecting features to include in the aggregation based on criteria such as peptide type (unique/shared), precursor isolation purity, or abundance.</li>
 <li><strong>Intensity aggregation</strong><br />
-   Aggregation of quantification values with either a column-wise reduction (<code>median</code>, <code>mean</code>, <code>sum</code>) or, at the protein level, a matrix rollup that models per-peptide response factors (<code>median_polish</code>, <code>directlfq</code>). See <a href="#aggregation_methods">Aggregation methods</a> below.</li>
+   Aggregation of quantification values; see <a href="#aggregation_methods">Aggregation methods</a>.</li>
 <li><strong>Computing identification confidence scores (PEP, q-value) at the new level when possible.</strong><br />
    Calculating PEP and q-values for the aggregated features using appropriate methods.</li>
 </ol>
 <h2 id="aggregation_methods">Aggregation methods</h2>
-<p>The <code>agg_method</code> argument selects how quantification values are combined. Two families are available.</p>
-<p><strong>Column-wise reductions</strong> — <code>median</code> (default), <code>mean</code>, and <code>sum</code> collapse each sample's features independently. They make no assumption about the relationship between features and are available at every level (<a href="../../reference/pp/to_peptide/"><code>to_peptide</code></a>, <a href="../../reference/pp/to_protein/"><code>to_protein</code></a>, <a href="../../reference/pp/to_ptm/"><code>to_ptm</code></a>).</p>
-<p><strong>Matrix rollups</strong> — <code>median_polish</code> and <code>directlfq</code> treat the feature-by-sample block of a protein group as a whole matrix and estimate a per-sample protein profile while accounting for the fact that different peptides ionize with different efficiencies (per-peptide "response factors"):</p>
+<p><code>agg_method</code> selects how quantification values are combined.</p>
+<p><strong>Column-wise reductions</strong> — <code>median</code>, <code>mean</code> and <code>sum</code> combine each sample's features independently. A group with no observed value in a sample is <code>NaN</code>, <code>sum</code> included.</p>
+<p><strong>Matrix rollups</strong> — <code>median_polish</code>, <code>directlfq</code> and <code>robust</code> fit the feature-by-sample block of a group as a whole, with a response factor per feature, so a value does not jump when a different set of features is observed in a sample. They need log2 values (<a href="../../reference/pp/log2_transform/"><code>log2_transform</code></a> first).</p>
 <ul>
-<li><code>median_polish</code> fits Tukey's additive model <code>value = overall + peptide_effect + sample_effect + residual</code> by iteratively sweeping out row and column medians; the per-sample estimate is <code>overall + sample_effect</code>. This follows R's <code>stats::medpolish</code>, the protein summarization used by MSstats (<a href="#ref-choi-2014">Choi et al. (2014)</a>), except in how peptides missing from some samples are treated; see <a href="#missing_values_in_median_polish">Missing values in median polish</a> below.</li>
-<li><code>directlfq</code> applies the DirectLFQ rollup (<a href="#ref-ammar-2023">Ammar et al. (2023)</a>): it aligns each peptide's intensity trace onto a common within-group scale and takes the per-sample median of the aligned traces. DirectLFQ is MaxLFQ-inspired but a <em>distinct</em> algorithm from the classical MaxLFQ pairwise-ratio least-squares, so the two are correlated, not identical.</li>
+<li><code>median_polish</code>: Tukey's median polish, as R's <code>stats::medpolish</code> used by MSstats (<a href="#ref-choi-2014">Choi et al. (2014)</a>).</li>
+<li><code>directlfq</code>: the DirectLFQ rollup (<a href="#ref-ammar-2023">Ammar et al. (2023)</a>).</li>
+<li><code>robust</code>: the robust summarization of <a href="#ref-sticker-2020">Sticker et al. (2020)</a>, a Huber M-estimation of the same additive model, the same method as <code>MsCoreUtils::robustSummary</code>. A protein's level is the mean of its peptides' levels, so one weak peptide lowers it: read the values of different proteins against each other as a rough rank only.</li>
 </ul>
-<p>Because they model per-peptide response factors — meaningful when combining <em>distinct</em> peptides into a protein, but not when combining replicate PSMs of the <em>same</em> peptide — the matrix rollups are offered only at the peptide-to-protein step (<a href="../../reference/pp/to_protein/"><code>to_protein</code></a> and <a href="../../reference/pp/to_ptm/"><code>to_ptm</code></a>). <a href="../../reference/pp/to_peptide/"><code>to_peptide</code></a> accepts only the column-wise reductions.</p>
-<p><strong>Important:</strong> <code>median_polish</code> and <code>directlfq</code> are additive / log-space methods and must be applied to log2-transformed data. Call <a href="../../reference/pp/log2_transform/"><code>mm.pp.log2_transform()</code></a> before summarizing with them.</p>
-<h3 id="missing_values_in_median_polish">Missing values in median polish</h3>
-<p>In each column sweep, every peptide casts a vote on how far a sample sits from its own level. A peptide quantified in a single sample has nothing to compare against: its residual is exactly zero, which R's <code>medpolish</code> counts as a vote for "no difference". Where such peptides are the majority -- half of all peptides in a 1 vs 1 label-free run without match-between-runs -- both samples collapse onto the overall level and the protein reports a log2 fold change of exactly 0. <code>msmu</code> therefore applies three rules:</p>
-<ol>
-<li><strong>A peptide quantified in one sample sets the protein level but does not vote on between-sample differences.</strong></li>
-<li><strong>A sample that shares no peptide with the others is <code>NaN</code>.</strong> No difference can be estimated, and a value there would read as "unchanged".</li>
-<li><strong>When the samples split into groups that share no peptide, only the largest group is kept.</strong> Differences inside a group are real; differences between groups are undefined. Groups tied for largest are all <code>NaN</code> -- the case of a 1 vs 1 run whose samples share no peptide.</li>
-</ol>
+<h3 id="the_default">The default</h3>
+<p>Left out, <code>agg_method</code> is chosen from the data, and the choice is logged:</p>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Rollup used</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Log2 values of two or more samples, label-free or TMT</td>
+<td><code>robust</code></td>
+</tr>
+<tr>
+<td>Values that look like linear intensities, or a single sample</td>
+<td><code>median</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>robust</code> is the default because peptides seen in one condition only (a bait, a protein switched on in one group) cannot outvote the peptides that link the conditions:</p>
 <table>
 <thead>
 <tr>
 <th></th>
-<th>WT</th>
-<th>KO</th>
+<th>SEN1</th>
+<th>SEN2</th>
+<th>SEN3</th>
+<th>TET1</th>
+<th>TET2</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>pep1</td>
-<td>22</td>
-<td>20</td>
+<td>15</td>
+<td>15</td>
+<td>15</td>
+<td>24</td>
+<td>24</td>
 </tr>
 <tr>
 <td>pep2</td>
-<td>23</td>
 <td>--</td>
+<td>--</td>
+<td>--</td>
+<td>24</td>
+<td>24</td>
 </tr>
 <tr>
 <td>pep3</td>
-<td>24</td>
 <td>--</td>
-</tr>
-<tr>
-<td>pep4</td>
 <td>--</td>
-<td>19</td>
-</tr>
-<tr>
-<td>pep5</td>
 <td>--</td>
-<td>21</td>
+<td>22</td>
+<td>22</td>
 </tr>
 </tbody>
 </table>
-<p><code>medpolish</code> gives WT = KO = 21: pep2-pep5 outvote pep1. <code>msmu</code> gives WT 23, KO 21: the difference is pep1's, and pep2-pep5 inform only the level. Without pep1 both samples would be <code>NaN</code>.</p>
-<p>Any two non-<code>NaN</code> values of a protein are therefore on one scale, and their differences are those of <code>medpolish</code> on the peptides quantified in more than one sample -- in a 1 vs 1 run, the median log2 ratio of the shared peptides, as in MaxLFQ. A block in which every peptide is quantified in at least two samples gives exactly the <code>medpolish</code> result. The level of a protein follows Tukey's convention (the median peptide effect is zero), so it is the level of the protein's typical peptide: it compares a protein across samples, not proteins within a sample -- that needs a level corrected for protein size, which this rollup does not provide. As in MaxLFQ and DirectLFQ, a difference carried by a single shared peptide is kept (noisy, but estimable), and a peptide's absence from a sample is not used as information.</p>
-<h2 id="identification_q-values_and_tied_peps">Identification q-values and tied PEPs</h2>
-<p>With <code>calculate_q=True</code> and decoy information available, <a href="../../reference/pp/to_peptide/"><code>to_peptide()</code></a> and
-<a href="../../reference/pp/to_protein/"><code>to_protein()</code></a> use the same target–decoy calculation. Exactly equal PEP values
-form one group; distinct PEP values are never rounded together. Groups are
-ordered by increasing PEP, and cumulative target (<code>T</code>) and decoy (<code>D</code>) counts
-are evaluated only after including an entire group:</p>
-<p><code>FDR = min(1, (D + 1) / T)</code></p>
-<p>The q-value is the reverse cumulative minimum of these group FDRs. Every target
-and decoy in a group receives the same q-value, regardless of input row order.
-For example, five targets and one decoy with the same PEP all receive
-<code>q = (1 + 1) / 5 = 0.4</code>, wherever the decoy appears in the input. Boundaries
-with no cumulative targets retain undefined (<code>NaN</code>) q-values. Missing PEPs
-form a final group, preserving the previous <code>NaN</code>-last ordering.</p>
-<p>This replaces the previous row-wise treatment of ties. For the same inputs at
-one calculation step, q-values can stay the same or increase, so fewer features
-may pass a given cutoff. Untied inputs keep their previous q-values. Changes to
-earlier filtering can also change the inputs and results of later steps.</p>
-<p>Existing provenance histories retain their original expected hashes and may
-fail strict replay with this policy. Rerun the original workflow from its source
-files with hashing enabled to record a new baseline; keep the old history for
-comparison. Do not overwrite its expected hashes to make verification pass.</p>
+<p><code>median_polish</code> gives a fold change of 0; <code>robust</code> and <code>directlfq</code> give TET − SEN = 9, the difference pep1 shows.</p>
+<h3 id="when_a_value_is_nan">When a value is <code>NaN</code></h3>
+<p><code>median_polish</code> and <code>robust</code> compare samples through the peptides they share. A sample no peptide links to the others is <code>NaN</code>, and when the samples split into groups that share no peptide only the largest group is kept, so any two values of a protein can be compared. In <code>median_polish</code> a peptide quantified in one sample sets the level but not the differences, where R's <code>medpolish</code> counts it as "no change". <code>directlfq</code> reports every sample, as DirectLFQ does.</p>
+<h2 id="evidence_counts">Evidence counts</h2>
+<p>The rollups count the evidence behind each feature in <code>.var</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Column</th>
+<th>Counts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>peptide</td>
+<td><code>count_psm</code></td>
+<td>PSMs (DDA, TMT)</td>
+</tr>
+<tr>
+<td>peptide</td>
+<td><code>count_precursor</code></td>
+<td>precursors (charge states)</td>
+</tr>
+<tr>
+<td>peptide</td>
+<td><code>count_run</code></td>
+<td>runs identifying the peptide</td>
+</tr>
+<tr>
+<td>peptide</td>
+<td><code>count_psm_quantified</code>, <code>count_precursor_quantified</code></td>
+<td>PSMs (DDA, TMT) or precursors (DIA) used for the quantification</td>
+</tr>
+<tr>
+<td>protein</td>
+<td><code>count_psm</code></td>
+<td>sum of the peptides' <code>count_psm</code></td>
+</tr>
+<tr>
+<td>protein</td>
+<td><code>count_stripped_peptide</code></td>
+<td>distinct peptide sequences</td>
+</tr>
+<tr>
+<td>protein</td>
+<td><code>count_peptide_quantified</code></td>
+<td>peptides used for the quantification</td>
+</tr>
+<tr>
+<td>protein</td>
+<td><code>count_run</code></td>
+<td>runs identifying any of the protein's peptides</td>
+</tr>
+<tr>
+<td>protein</td>
+<td><code>residual</code></td>
+<td>median absolute residual of the peptides around the protein profile (log2); 0 for a single peptide</td>
+</tr>
+</tbody>
+</table>
+<p>The quantification counts are also layers of the shape of <code>.X</code> (<code>count_psm</code> or <code>count_precursor</code>, and <code>count_peptide</code>): <code>protein.layers["count_peptide"] == 1</code> marks a value resting on one peptide.</p>
+<h2 id="identification_q-values">Identification q-values</h2>
+<p>With <code>calculate_q=True</code> and decoys in <code>.var</code>, <a href="../../reference/pp/to_peptide/"><code>to_peptide()</code></a> and <a href="../../reference/pp/to_protein/"><code>to_protein()</code></a> take each feature's best PEP and calculate target–decoy q-values: <code>FDR = min(1, (D + 1) / T)</code>, cumulated over increasing PEP, then the reverse cumulative minimum. Features with exactly equal PEP get the same q-value.</p>
 <h2 id="summarize_psms_to_peptides">Summarize PSMs to peptides</h2>
-<p><a href="../../reference/pp/to_peptide/"><code>to_peptide()</code></a> function takes:</p>
-<ul>
-<li><code>MuData</code> containing <code>psm</code> level modality</li>
-</ul>
-<p>and returns</p>
-<ul>
-<li><code>MuData</code> with <code>peptide</code> level modality</li>
-</ul>
-<p>This step aggregates PSMs and their quantification values by <code>peptide</code> (non-redundant modified peptide).
-Peptide-level PEP is calculated with <code>best_pep</code> method by default and peptide-level q-values are computed using a conservative approach when decoy information is available.</p>
-<p>For quantification aggregation, the default method is <code>median</code>, and an optional <code>top_n</code> argument can be used to restrict aggregation using top N (e.g., top 3) features within each peptide. Feature ranking is based on <code>median_intensity</code> unless specified otherwise. Only the column-wise reductions (<code>median</code>, <code>mean</code>, <code>sum</code>) are available at the peptide level; the matrix rollups belong to the protein step (see <a href="#aggregation_methods">Aggregation methods</a>).</p>
-<p>In TMT studies, PSMs with low precursor isolation purity may be excluded prior to quantification aggregation to remove spectra with low quantitative accuracy. Precursor isolation purity should be computed with <a href="../../reference/tl/compute_precursor_isolation_purity/"><code>mm.tl.compute_precursor_isolation_purity()</code></a> before calling <a href="../../reference/pp/to_peptide/"><code>to_peptide()</code></a>. A <code>purity_threshold</code> (commonly <code>0.7</code>) can be applied during aggregation.</p>
-<p>Note that filtering by <code>top_n</code> or <code>purity_threshold</code> affects quantification aggregation only and does not modify identification feature aggregation.</p>
+<p><a href="../../reference/pp/to_peptide/"><code>to_peptide()</code></a> aggregates the <code>psm</code> modality by <code>peptide</code> (modified peptide) into a <code>peptide</code> modality.</p>
+<p>A matrix rollup works on features built inside the call: label-free PSMs are combined per peptide and charge into precursors; TMT PSMs are each a feature, rolled up within their plex, so align the plexes afterwards (e.g. with <a href="../../reference/pp/correct_batch_effect/"><code>correct_batch_effect()</code></a>). For DDA label-free data the quantity usually comes per peptide from a separate quantifier, so there is nothing to roll up here.</p>
+<p>In TMT studies, <code>purity_threshold</code> (commonly <code>0.7</code>) leaves PSMs of low precursor isolation purity out of the quantification; compute it first with <a href="../../reference/tl/compute_precursor_isolation_purity/"><code>compute_precursor_isolation_purity()</code></a>. <code>top_n</code> keeps the top-ranked features per peptide. Both affect the quantification only, not the identification columns.</p>
 <div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">to_peptide</span><span class="p">(</span>
     <span class="n">mdata</span><span class="p">,</span>
-    <span class="n">agg_method</span><span class="o">=</span><span class="s2">"median"</span><span class="p">,</span>            <span class="c1"># default</span>
-    <span class="n">purity_threshold</span><span class="o">=</span><span class="mf">0.7</span><span class="p">,</span>           <span class="c1"># for tmt data</span>
-    <span class="n">top_n</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                     <span class="c1"># default</span>
+    <span class="n">agg_method</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                 <span class="c1"># default: chosen from the data</span>
+    <span class="n">purity_threshold</span><span class="o">=</span><span class="mf">0.7</span><span class="p">,</span>            <span class="c1"># for TMT data</span>
+    <span class="n">top_n</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                      <span class="c1"># default</span>
     <span class="n">rank_method</span><span class="o">=</span><span class="s2">"median_intensity"</span><span class="p">,</span>  <span class="c1"># default</span>
-    <span class="n">layer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                     <span class="c1"># default; read from .X, or name a layer to summarize instead</span>
-    <span class="n">calculate_q</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>               <span class="c1"># default; set False to skip peptide-level PEP/q-value</span>
+    <span class="n">calculate_q</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>                <span class="c1"># default</span>
     <span class="p">)</span>
 </code></pre></div>
 <h2 id="summarize_peptides_to_proteins">Summarize peptides to proteins</h2>
-<p><a href="../../reference/pp/to_protein/"><code>to_protein()</code></a> function takes:</p>
-<ul>
-<li><code>MuData</code> containing <code>peptide</code> modality with inferred <code>protein_group</code> and <code>peptide_type</code></li>
-</ul>
-<p>and returns:</p>
-<ul>
-<li><code>MuData</code> with <code>protein</code> level modality</li>
-</ul>
-<p>Protein-level summarization requires the <code>protein_group</code> and <code>peptide_type</code> columns, which are generated by <a href="../../reference/pp/infer_protein/"><code>mm.pp.infer_protein()</code></a> from peptide-level data.
-Details are provided in the <a href="../inference/">Protein inference</a> section. Briefly:</p>
-<ul>
-<li><code>protein_group</code> contains the inferred proteins for each peptide.</li>
-<li><code>peptide_type</code> indicates whether a peptide is "unique" or "shared".</li>
-</ul>
-<p>Only "unique" peptides are used for protein group intensity aggregation; "shared" peptides are excluded.</p>
-<p>As in peptide-level aggregation, protein group level <code>PEP</code> and <code>q-value</code> are computed when possible.</p>
-<p>By default every unique peptide of a protein group contributes to quantification. Set <code>top_n</code> (e.g., <code>top_n=3</code>, ranked by <code>median_intensity</code>) to restrict the rollup to the top-ranked peptides; note that the ranking skips missing values, so it favors peptides observed in few samples.</p>
-<p>Beyond the column-wise reductions, <a href="../../reference/pp/to_protein/"><code>to_protein</code></a> also accepts the matrix rollups <code>median_polish</code> and <code>directlfq</code>, which estimate a per-sample protein profile from the whole peptide-by-sample block while accounting for per-peptide response factors (see <a href="#aggregation_methods">Aggregation methods</a>). Both require log2-transformed input, so run <a href="../../reference/pp/log2_transform/"><code>mm.pp.log2_transform()</code></a> first. Leave <code>top_n=None</code> with them so that all peptides inform the estimate.</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Infer protein group from mdata (containing peptide modality)</span>
-<span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">infer_protein</span><span class="p">(</span><span class="n">mdata</span><span class="p">)</span>
-
-<span class="c1"># Summarize peptides to protein group</span>
+<p><a href="../../reference/pp/to_protein/"><code>to_protein()</code></a> needs <code>protein_group</code> and <code>peptide_type</code> from <a href="../../reference/pp/infer_protein/"><code>infer_protein()</code></a> (see <a href="../inference/">Protein inference</a>).</p>
+<p>By default (<code>shared_peptide="discard"</code>) only unique peptides are rolled up. <code>shared_peptide="keep"</code> also rolls up the shared peptides, as rows named by their group string (<code>A,B;C</code>); the protein <code>.var</code> carries <code>peptide_type</code>, so filter on it to return to the unique rows before <a href="../../reference/pp/adjust_ptm_by_protein/"><code>adjust_ptm_by_protein</code></a>.</p>
+<p>Every peptide of a group is used by default; leave <code>top_n</code> unset with a matrix rollup so that all peptides inform the estimate. <code>n_jobs</code> spreads the groups over worker processes without changing the result; a <code>.py</code> script that sets it needs its code under <code>if __name__ == "__main__":</code> on macOS and Windows.</p>
+<div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">infer_protein</span><span class="p">(</span><span class="n">mdata</span><span class="p">)</span>
 <span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">to_protein</span><span class="p">(</span>
     <span class="n">mdata</span><span class="p">,</span>
-    <span class="n">agg_method</span><span class="o">=</span><span class="s2">"median"</span><span class="p">,</span>            <span class="c1"># "median" (default), "mean", "sum", "median_polish", "directlfq"</span>
-    <span class="n">top_n</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                     <span class="c1"># default; e.g., 3 to keep the top three peptides</span>
-    <span class="n">rank_method</span><span class="o">=</span><span class="s2">"median_intensity"</span><span class="p">,</span>  <span class="c1"># default</span>
-    <span class="n">layer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                     <span class="c1"># default; read from .X, or name a layer to summarize instead</span>
-    <span class="n">calculate_q</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>               <span class="c1"># default; set False to skip protein-level PEP/q-value</span>
+    <span class="n">agg_method</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                 <span class="c1"># default: chosen from the data</span>
+    <span class="n">top_n</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                      <span class="c1"># default</span>
+    <span class="n">calculate_q</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>                <span class="c1"># default</span>
+    <span class="n">n_jobs</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>                        <span class="c1"># default</span>
     <span class="p">)</span>
 </code></pre></div>
 <h2 id="summarize_modified_peptides_to_ptm_sites">Summarize modified peptides to PTM sites</h2>
@@ -4550,14 +4680,14 @@ rows. <code>multisite="pool"</code> instead copies a multiply modified peptidofo
 its sites, so a site pools singly and multiply modified forms — the interpretation MaxQuant's and
 Spectronaut's site tables make, and the previous default. The combination convention is that of
 Spectrum Mill's phosphosite tables, TMT-Integrator's multi-site report, and MSstatsPTM.</p>
-<p><code>agg_method</code> can be selected among the methods described in <a href="#aggregation_methods">Aggregation methods</a>; the matrix rollups <code>median_polish</code> and <code>directlfq</code> are available here as well (on log2-transformed data). With the default <code>median_polish</code>, a site's change between two samples comes from the peptidoforms quantified in both; a sample whose peptidoforms for that site were all quantified in that sample alone is left <code>NaN</code> rather than reported as unchanged.</p>
+<p><code>agg_method</code> follows <a href="#the_default">the default</a>; a sample whose peptidoforms for a site were all quantified in that sample alone is left <code>NaN</code>.</p>
 <div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">utils</span><span class="o">.</span><span class="n">attach_fasta</span><span class="p">(</span><span class="n">mdata</span><span class="p">,</span> <span class="n">fasta_file</span><span class="o">=</span><span class="s2">"fasta/file/path.fasta"</span><span class="p">)</span>
 
 <span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">to_ptm</span><span class="p">(</span>
     <span class="n">mdata</span><span class="p">,</span>
     <span class="n">modi_name</span><span class="o">=</span><span class="s2">"phospho"</span><span class="p">,</span>
     <span class="n">modification</span><span class="o">=</span><span class="s2">"[+79.9663]"</span><span class="p">,</span>
-    <span class="n">agg_method</span><span class="o">=</span><span class="s2">"median_polish"</span><span class="p">,</span> <span class="c1"># default</span>
+    <span class="n">agg_method</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>            <span class="c1"># default: chosen from the data</span>
     <span class="n">multisite</span><span class="o">=</span><span class="s2">"combination"</span><span class="p">,</span>    <span class="c1"># default; "pool" gives a multiply modified peptide to each site</span>
     <span class="n">top_n</span><span class="o">=</span><span class="kc">None</span>                  <span class="c1"># default</span>
     <span class="p">)</span>
@@ -4570,6 +4700,10 @@ Spectrum Mill's phosphosite tables, TMT-Integrator's multi-site report, and MSst
 <p><a id="ref-ammar-2023"></a></p>
 <blockquote>
 <p>Ammar, C., Schessner, J. P., Willems, S., Michaelis, A. C., and Mann, M. Accurate label-free quantification by directLFQ to compare unlimited numbers of proteomes. <em>Molecular &amp; Cellular Proteomics</em> 22(7), 100581 (2023). <a href="https://doi.org/10.1016/j.mcpro.2023.100581">https://doi.org/10.1016/j.mcpro.2023.100581</a>.</p>
+</blockquote>
+<p><a id="ref-sticker-2020"></a></p>
+<blockquote>
+<p>Sticker, A., Goeminne, L., Martens, L., and Clement, L. Robust summarization and inference in proteome-wide label-free quantification. <em>Molecular &amp; Cellular Proteomics</em> 19(7), 1209–1219 (2020). <a href="https://doi.org/10.1074/mcp.RA119.001624">https://doi.org/10.1074/mcp.RA119.001624</a>.</p>
 </blockquote>
 
 
@@ -4591,7 +4725,7 @@ Spectrum Mill's phosphosite tables, TMT-Integrator's multi-site report, and MSst
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="October 28, 2026 06:50:48 UTC">October 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 23, 2026 07:51:36 UTC">December 23, 2026</span>
   </span>
 
     
@@ -4646,7 +4780,7 @@ Spectrum Mill's phosphosite tables, TMT-Integrator's multi-site report, and MSst
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking.off", "content.tabs.link", "content.code.copy", "navigation.path", "navigation.instant", "navigation.indexes"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   <script data-mkdocs-jupyter-mathjax="{&quot;url&quot;: &quot;https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js&quot;, &quot;version&quot;: 4}">

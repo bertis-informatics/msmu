@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../../assets/custom.css">
     
-    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1467,14 +1467,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../merge_mudata/" class="md-nav__link">
+      <a href="../../read/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    merge_mudata
+    read
   
 
     
@@ -1498,6 +1498,8 @@
   
     
     
+      
+        
       
         
       
@@ -1618,6 +1620,34 @@
     
   
     apply_filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    filter
   
 
     
@@ -3304,6 +3334,8 @@
       
         
       
+        
+      
     
     
     
@@ -3527,6 +3559,34 @@
     
   
     read_delpi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../io/read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    read
   
 
     
@@ -4130,7 +4190,7 @@
 <a id="msmu.pp.infer_protein"></a>
     <div class="doc doc-contents first">
 
-        <p>Infer protein group mappings and annotate peptides with uniqueness.</p>
+        <p>Assign each peptide a protein group and say whether it is unique to one group.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -4162,18 +4222,37 @@
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>modality</code>
+                <code>method</code>
             </td>
             <td>
-                  <code><span title="str">str</span></code>
+                  <code><span title="msmu._preprocessing._infer_protein.InferenceMethod">InferenceMethod</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>modality holding peptide-level data</p>
+                <p><code>"parsimony"</code> infers the groups from <code>.var["proteins"]</code> by parsimony (indistinguishable
+proteins merged, subset and subsumable proteins collapsed). <code>"engine"</code> takes the groups the
+search engine itself reported, <code>.var["engine_protein_group"]</code>, without removing an accession or
+merging groups.</p>
               </div>
             </td>
             <td>
-                  <code>&#39;peptide&#39;</code>
+                  <code>&#39;parsimony&#39;</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>modality</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>deprecated, the modality is <code>peptide</code></p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -4181,15 +4260,15 @@
                 <code>protein_colname</code>
             </td>
             <td>
-                  <code><span title="str">str</span></code>
+                  <code><span title="str">str</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>column in <code>.var</code> with semicolon-delimited protein accessions</p>
+                <p>deprecated, the accessions are <code>.var["proteins"]</code></p>
               </div>
             </td>
             <td>
-                  <code>&#39;proteins&#39;</code>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -4197,15 +4276,15 @@
                 <code>peptide_colname</code>
             </td>
             <td>
-                  <code><span title="str">str</span></code>
+                  <code><span title="str">str</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>column in <code>.var</code> with stripped peptide sequences</p>
+                <p>deprecated, the sequences are <code>.var["stripped_peptide"]</code></p>
               </div>
             </td>
             <td>
-                  <code>&#39;stripped_peptide&#39;</code>
+                  <code>None</code>
             </td>
           </tr>
       </tbody>
@@ -4227,13 +4306,27 @@
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>MuData</code> object with updated protein mappings and peptide annotations</p>
+                <p><code>MuData</code> object with <code>.var["protein_group"]</code> and <code>.var["peptide_type"]</code> on the peptide modality</p>
               </div>
             </td>
           </tr>
       </tbody>
     </table>
 
+
+<details class="notes" open>
+  <summary>Notes</summary>
+  <p>A peptide is <code>unique</code> when no other protein group's members are a strict subset of its
+group's members, <code>shared</code> otherwise: its peptides are then explained by a smaller group as
+well. Both methods use this rule. Under parsimony a shared peptide's group lists the groups
+it belongs to (<code>A,B;C</code>). An engine's protein group is written the same way, its members joined
+by <code>,</code> (DIA-NN's <code>P1;P2</code> becomes <code>P1,P2</code>); a group the engine wrote for shared peptides (<code>P1;P2</code>
+beside <code>P1</code>) keeps its <code>;</code>.</p>
+<p>Targets and decoys (<code>.var["decoy"] == 1</code>) are inferred apart, so a decoy peptide never joins
+a target group. <code>.uns["peptide_map"]</code> and <code>.uns["protein_map"]</code> describe the targets. A decoy
+group named like a target group raises <code>ValueError</code>, since <code>to_protein</code> would merge the two;
+msmu's readers prevent it by prefixing decoy accessions with <code>decoy_</code>.</p>
+</details>
 
     </div>
 
@@ -4258,7 +4351,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="October 28, 2026 07:31:55 UTC">October 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 29, 2026 04:47:11 UTC">December 29, 2026</span>
   </span>
 
     
@@ -4315,7 +4408,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tracking.off", "content.tabs.link", "content.code.copy", "navigation.path", "navigation.instant", "navigation.indexes"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   <script data-mkdocs-jupyter-mathjax="{&quot;url&quot;: &quot;https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js&quot;, &quot;version&quot;: 4}">

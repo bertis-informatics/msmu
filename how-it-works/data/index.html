@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../assets/custom.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1567,14 +1567,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../reference/merge_mudata/" class="md-nav__link">
+      <a href="../../reference/read/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    merge_mudata
+    read
   
 
     
@@ -1596,6 +1596,8 @@
   
     
     
+      
+        
       
         
       
@@ -1716,6 +1718,34 @@
     
   
     apply_filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/pp/filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    filter
   
 
     
@@ -3344,6 +3374,8 @@
       
         
       
+        
+      
     
     
     
@@ -3567,6 +3599,34 @@
     
   
     read_delpi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/io/read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    read
   
 
     
@@ -4201,12 +4261,13 @@ Therefore, understanding the usage of <a href="https://mudata.readthedocs.io/en/
 <ul>
 <li><code>.X</code> is a matrix holding the <strong>quantification</strong> data. It is dense for peptide- and protein-level
   modalities, and sparse where features belong to one run or one plex (see
-  <a href="#the_quantification_matrix">The quantification matrix</a>).</li>
-<li><code>.var</code> is a <code>DataFrame</code> containing metadata of features for each level. As an example, <code>.var</code> in <code>psm</code> modality (for PSMs or precursors) contains information describing scan number, filename, PEP, q-value, etc., with <code>filename.scan</code> as index.</li>
+  <a href="#the_quantification_matrix">The quantification matrix</a>). A modality of identifications only,
+  such as the <code>psm</code> of a label-free DDA read, has <code>.X</code> set to <code>None</code>.</li>
+<li><code>.var</code> is a <code>DataFrame</code> containing metadata of features for each level. As an example, <code>.var</code> in <code>psm</code> modality (for PSMs or precursors) contains information describing scan number, filename, PEP (<code>pep</code>), q-value, etc., with <code>filename.scan</code> as index.</li>
 <li><code>.varm</code> is a dictionary-like structure to store additional per-feature matrices, such as boolean masks for filtering features.</li>
 <li><code>.obs</code> is a <code>DataFrame</code> containing metadata of samples, such as sample name, condition, replicate number, etc., with <code>filename</code> or <code>channel</code> as index.</li>
 <li><code>.obsm</code> is a dictionary-like structure to store additional per-sample matrices, such as PCA or UMAP coordinates.</li>
-<li><code>.uns</code> is a dictionary-like structure to store unstructured annotations, such as decoy features pulled from search results.</li>
+<li><code>.uns</code> is a dictionary-like structure to store unstructured annotations, such as the search engine and the labeling method.</li>
 <li><code>.layers</code> is a dictionary-like structure to store additional per-feature quantification matrices, such as imputed values. Some functions in <code>msmu</code> provide options to read from or write to <code>.layers</code>.</li>
 </ul>
 <p><img alt="AnnData stores one quantification matrix and its annotations; MuData groups PSM, peptide, and protein modalities." src="../../assets/anndata-mudata-structure.svg" width="100%" /></p>
@@ -4225,46 +4286,22 @@ Therefore, understanding the usage of <a href="https://mudata.readthedocs.io/en/
 <li>Identification data - Identified features with associated annotations</li>
 <li>Quantification data - Quantitative values for features across samples</li>
 </ul>
-<p><code>read_*</code> functions in <code>msmu</code> extract the essential columns required for QC and downstream processing and migrate them into the <code>.var</code> of the <code>psm</code> modality. <code>read_*</code> functions are implemented in <code>msmu/_read_write/_reader_registry</code></p>
+<p><a href="../../reference/read/"><code>read</code></a> extracts the essential columns required for QC and downstream processing and migrates them into the <code>.var</code> of the <code>psm</code> modality; a rule document per search engine names the columns, so <code>software</code> is the only engine-specific argument.</p>
 <table>
 <thead>
 <tr>
 <th>Reader</th>
-<th>Identification input</th>
-<th>Required options / quantification</th>
+<th>Input</th>
+<th>Options / quantification</th>
 <th>Created modalities</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><a href="../../reference/read_sage/"><code>read_sage</code></a></td>
-<td><code>results.sage.tsv</code></td>
-<td><code>label="tmt"</code> requires <code>quantification_file="tmt.tsv"</code>; <code>label="label_free"</code> uses <code>lfq.tsv</code> when available</td>
-<td>TMT: <code>psm</code>; LFQ with quantification: <code>psm</code>, <code>peptide</code></td>
-</tr>
-<tr>
-<td><a href="../../reference/read_diann/"><code>read_diann</code></a></td>
-<td><code>report.tsv</code> or <code>report.parquet</code></td>
-<td>Quantification is in the report; default <code>level="precursor"</code></td>
-<td><code>psm</code> (including DIA precursor data)</td>
-</tr>
-<tr>
-<td><a href="../../reference/read_maxquant/"><code>read_maxquant</code></a></td>
-<td><code>evidence.txt</code></td>
-<td><code>label="tmt"</code> or <code>"label_free"</code>, <code>acquisition="dda"</code>; quantification is in the file</td>
-<td>TMT: <code>psm</code>; LFQ: <code>psm</code>, <code>peptide</code></td>
-</tr>
-<tr>
-<td><a href="../../reference/read_fragpipe/"><code>read_fragpipe</code></a></td>
-<td><code>psm.tsv</code></td>
-<td><code>label="tmt"</code> or <code>"label_free"</code>, <code>acquisition="dda"</code>; LFQ quantification uses <code>combined_modified_peptide.tsv</code></td>
-<td>TMT: <code>psm</code>; LFQ with quantification: <code>psm</code>, <code>peptide</code></td>
-</tr>
-<tr>
-<td><a href="../../reference/read_delpi/"><code>read_delpi</code></a></td>
-<td>DELPI output table</td>
-<td>Quantification is in the table</td>
-<td><code>psm</code></td>
+<td><a href="../../reference/read/"><code>read</code></a></td>
+<td>Sage <code>results.sage.tsv</code>, DIA-NN <code>report.parquet</code>, MaxQuant <code>evidence.txt</code>, FragPipe <code>psm.tsv</code>, DelPi output, and any table an apb2 rule describes (Spectronaut, AlphaDIA, ...)</td>
+<td><code>software</code>; <code>quantification_file</code> for a separate quantity table (Sage <code>tmt.tsv</code>, <code>lfq.tsv</code>, FragPipe <code>combined_modified_peptide.tsv</code>)</td>
+<td><code>psm</code>; with a peptide quantity table also <code>peptide</code></td>
 </tr>
 <tr>
 <td><a href="../../reference/read_h5mu/"><code>read_h5mu</code></a></td>
@@ -4274,56 +4311,60 @@ Therefore, understanding the usage of <a href="https://mudata.readthedocs.io/en/
 </tr>
 </tbody>
 </table>
-<p>Supply files, not output-directory placeholders. MaxQuant/FragPipe DIA and DIA-NN
-<code>level="protein_group"</code> are not implemented. Identification-only LFQ imports do not
+<p>Supply files, not output-directory placeholders. Identification-only LFQ imports do not
 supply peptide intensities: add quantification with <a href="../../reference/io/add_quant/"><code>io.add_quant</code></a> as shown in the
 <a href="../../tutorials/dda-lfq/#optional-quantification-with-flashlfq">FlashLFQ section of the DDA-LFQ tutorial</a> before quantitative analysis.</p>
+<p>The engine-specific readers <code>read_sage</code>, <code>read_diann</code>, <code>read_maxquant</code>, <code>read_fragpipe</code> and
+<code>read_delpi</code> are deprecated; each warns with the <code>read</code> call that replaces it.</p>
 <ul>
 <li>Inputs<ul>
 <li><code>identification_file</code>: A file path to identification data</li>
+<li><code>software</code>: the software that wrote the table (<code>sage</code>, <code>diann</code>, <code>maxquant</code>, <code>fragpipe</code>, <code>delpi</code>, or one apb2 packages a rule for)</li>
 <li><code>quantification_file</code>: A file path to quantification data (if applicable) (for tools outputting separate quantification files like Sage)</li>
-<li><code>label</code>: used label (<code>tmt</code> or <code>label_free</code>)</li>
-<li><code>acquisition</code>: required as <code>"dda"</code> for the implemented MaxQuant and FragPipe readers</li>
-<li><code>drop_search_result</code> (Sage, DIA-NN, MaxQuant, DELPI; default <code>False</code>): skip keeping the raw search output in <code>.varm["search_result"]</code>. It is a full copy of the search table, so dropping it noticeably lowers memory and file size when you do not need to trace values back to the original columns.</li>
+<li><code>version</code>: the software version, when the header alone cannot tell the rule variants apart</li>
+<li><code>extra_columns</code>: vendor columns to carry into <code>.var</code> under their own names, beyond the ones every reader writes (a <code>/</code> in a name becomes <code>_</code>)</li>
 </ul>
 </li>
 <li>Output<ul>
 <li><code>mudata</code>: Data ingested <code>MuData</code> object</li>
 </ul>
 </li>
-<li>Columns migrated into <code>mdata["psm"].var</code><ul>
-<li><code>filename</code>, <code>peptide</code>(modified), <code>stripped_peptide</code>, <code>scan_num</code>, <code>proteins</code>, <code>missed_cleavages</code>, <code>peptide_length</code>, <code>charge</code>, <code>PEP</code>, <code>q_value</code>, <code>contaminant</code></li>
+<li>Columns migrated into <code>mdata["psm"].var</code>, in one order whatever the engine<ul>
+<li>always: <code>proteins</code>, <code>peptide</code>(modified), <code>stripped_peptide</code>, <code>filename</code>, <code>charge</code>, <code>peptide_length</code>, <code>decoy</code>, <code>contaminant</code></li>
+<li>when the engine provides them: <code>engine_protein_group</code>, <code>scan_num</code>, <code>missed_cleavages</code>, <code>expmass</code>, <code>calcmass</code>, <code>rt</code>, <code>pep</code>, <code>score</code>, <code>q_value</code></li>
+<li>anything else the engine writes: ask for it with <code>extra_columns</code></li>
 </ul>
 </li>
+<li>For DIA-NN, <code>q_value</code> is the run-specific <code>Q.Value</code>; see <a href="../filter/#dia-nn_reports">DIA-NN reports</a>
+  for the experiment-wide q-values.</li>
 <li><code>proteins</code> holds parsed UniProt accessions in one canonical form across every reader,
-  <code>[rev_][Cont_]&lt;accession&gt;</code> (e.g., <code>P07339</code>, <code>Cont_P02769</code>), and <code>contaminant</code> flags whether any
-  member of the group carried a contaminant marker. See <a href="../filter/#contaminants_and_decoys">Filter</a>.</li>
-<li>Decoy features are isolated from <code>.var</code> and stored in <code>.uns["decoy"]</code> for later use in FDR calculation.</li>
+  <code>[decoy_][Cont_]&lt;accession&gt;</code> (e.g., <code>P07339</code>, <code>Cont_P02769</code>, <code>decoy_P07339</code>), and <code>contaminant</code>
+  flags whether any member of the group carried a contaminant marker. <code>decoy_</code> is set from the
+  decoy column. See <a href="../filter/#contaminants_and_decoys">Filter</a>.</li>
+<li><code>engine_protein_group</code> is the protein group the engine assigned (DIA-NN <code>Protein.Group</code>, MaxQuant
+  <code>Leading razor protein</code>, FragPipe <code>Protein</code>), used by <code>infer_protein(method="engine")</code>.</li>
+<li>Decoy features stay in <code>.var</code>, marked by <code>decoy == 1</code>; <code>.uns["decoy"]</code> in older files is no
+  longer read.</li>
 <li>Quantification data for <strong>LFQ (DDA)</strong> is stored in <code>peptide</code> modality.</li>
-<li>Raw information from a search tool is stored in <code>mdata["psm"].varm["search_result"]</code></li>
+<li>The raw search table is not kept; <code>extra_columns</code> carries the vendor columns you need.</li>
 </ul>
-<div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read_sage</span><span class="p">(</span>
-    <span class="n">identification_file</span><span class="o">=</span><span class="s2">"path/to/results.sage.tsv"</span><span class="p">,</span>
-    <span class="n">quantification_file</span><span class="o">=</span><span class="s2">"path/to/tmt.tsv"</span><span class="p">,</span>
-    <span class="n">label</span><span class="o">=</span><span class="s2">"tmt"</span><span class="p">,</span>  <span class="c1"># or "label_free"</span>
+<div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read</span><span class="p">(</span>
+    <span class="s2">"path/to/results.sage.tsv"</span><span class="p">,</span>
+    <span class="n">software</span><span class="o">=</span><span class="s2">"sage"</span><span class="p">,</span>
+    <span class="n">quantification_file</span><span class="o">=</span><span class="s2">"path/to/tmt.tsv"</span><span class="p">,</span>  <span class="c1"># or lfq.tsv; omit for identification only</span>
 <span class="p">)</span>
 
-<span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read_diann</span><span class="p">(</span>
-    <span class="n">identification_file</span><span class="o">=</span><span class="s2">"path/to/report.tsv"</span><span class="p">,</span>
+<span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="s2">"path/to/report.parquet"</span><span class="p">,</span> <span class="n">software</span><span class="o">=</span><span class="s2">"diann"</span><span class="p">)</span>
+
+<span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="s2">"path/to/evidence.txt"</span><span class="p">,</span> <span class="n">software</span><span class="o">=</span><span class="s2">"maxquant"</span><span class="p">)</span>  <span class="c1"># TMT channels or LFQ Intensity in psm</span>
+
+<span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read</span><span class="p">(</span>
+    <span class="s2">"path/to/psm.tsv"</span><span class="p">,</span>
+    <span class="n">software</span><span class="o">=</span><span class="s2">"fragpipe"</span><span class="p">,</span>
+    <span class="n">quantification_file</span><span class="o">=</span><span class="s2">"path/to/combined_modified_peptide.tsv"</span><span class="p">,</span>  <span class="c1"># LFQ; omit for TMT</span>
 <span class="p">)</span>
 
-<span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read_maxquant</span><span class="p">(</span>
-    <span class="n">identification_file</span><span class="o">=</span><span class="s2">"path/to/evidence.txt"</span><span class="p">,</span>
-    <span class="n">label</span><span class="o">=</span><span class="s2">"tmt"</span><span class="p">,</span>  <span class="c1"># or "label_free"</span>
-    <span class="n">acquisition</span><span class="o">=</span><span class="s2">"dda"</span><span class="p">,</span>  <span class="c1"># DIA is not implemented for this reader</span>
-<span class="p">)</span>
-
-<span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read_fragpipe</span><span class="p">(</span>
-    <span class="n">identification_file</span><span class="o">=</span><span class="s2">"path/to/output_file/psm.tsv"</span><span class="p">,</span>
-    <span class="n">quantification_file</span><span class="o">=</span><span class="s2">"path/to/quantification_file/combined_modified_peptide.tsv"</span><span class="p">,</span> <span class="c1"># for LFQ</span>
-    <span class="n">label</span><span class="o">=</span><span class="s2">"label_free"</span><span class="p">,</span>
-    <span class="n">acquisition</span><span class="o">=</span><span class="s2">"dda"</span><span class="p">,</span>
-<span class="p">)</span>
+<span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="s2">"path/to/pmsm_results.tsv"</span><span class="p">,</span> <span class="n">software</span><span class="o">=</span><span class="s2">"delpi"</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="the_quantification_matrix">The quantification matrix</h2>
 <p>Two different things leave a cell of <code>.X</code> empty. A <strong>missing value</strong> could have been measured but
@@ -4382,14 +4423,14 @@ fixes both the shape of the matrix and how <code>msmu</code> stores it.</p>
 each one is the same grid seen as storage: the outline is every cell, the fill is what <code>.X</code> really
 keeps — a dense array allocates every slot, including the struck-through empty ones, while a sparse
 one keeps only the colored cells and stops. For label-free DDA the quantification arrives at peptide level, so the
-<code>peptide</code> modality carries it and <code>psm</code> keeps identifications only.</em></p>
+<code>peptide</code> modality carries it and <code>psm</code> keeps identifications only, with <code>.X</code> left <code>None</code>.</em></p>
 <p><strong>Multi-plex TMT.</strong> Before splitting, the observations are the <code>C</code> reporter channels, so row <code>126</code> stands for a
 different sample in every plex. <a href="../../reference/pp/split_tmt/"><code>split_tmt()</code></a> relabels them into <code>C x n_set</code> distinct <code>channel_set</code>
 samples; a cell is then measurable only when the sample and the PSM share a plex, which makes the
 matrix <strong>block diagonal</strong> with <code>C x m_k</code> blocks and <code>1/n_set</code> of it measurable.</p>
 <p><strong>DIA.</strong> The feature id carries the run (<code>.var.index</code> is <code>run.precursor</code>), so a feature has <strong>exactly one
 measurable cell</strong> — the degenerate case where every block is a single row, with <code>1/n_run</code>
-measurable. Each report row maps to one cell, so <a href="../../reference/read_diann/"><code>read_diann()</code></a> writes them straight into the
+measurable. Each report row maps to one cell, so <a href="../../reference/read/"><code>read()</code></a> writes them straight into the
 sparse store and no wide table is built.</p>
 <p>Both grouped forms keep only the observed cells, in a <code>scipy</code> sparse <code>.X</code>.</p>
 <p>The sparsity is an implementation detail of the storage, not of the analysis. Every function that
@@ -4401,8 +4442,8 @@ a dense matrix. Normalization, scaling, and batch correction also return sparse 
 input, so the saving is not spent at the first preprocessing step.</p>
 <p>Summarization removes the grouping — a peptide is one feature across every run and plex, so its
 cells are all measurable — and peptide- and protein-level modalities are dense again:</p>
-<div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read_diann</span><span class="p">(</span><span class="n">identification_file</span><span class="o">=</span><span class="s2">"path/to/report.parquet"</span><span class="p">)</span>
-<span class="n">mdata</span><span class="p">[</span><span class="s2">"psm"</span><span class="p">]</span><span class="o">.</span><span class="n">X</span>          <span class="c1"># &lt;6x5038 sparse matrix ...&gt;, 5,037 stored cells (16.7%)</span>
+<div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="s2">"path/to/report.parquet"</span><span class="p">,</span> <span class="n">software</span><span class="o">=</span><span class="s2">"diann"</span><span class="p">)</span>
+<span class="n">mdata</span><span class="p">[</span><span class="s2">"psm"</span><span class="p">]</span><span class="o">.</span><span class="n">X</span>          <span class="c1"># &lt;6x5069 sparse matrix ...&gt;, 5,068 stored cells (16.7%)</span>
 
 <span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">to_peptide</span><span class="p">(</span><span class="n">mdata</span><span class="p">)</span>
 <span class="n">mdata</span><span class="p">[</span><span class="s2">"peptide"</span><span class="p">]</span><span class="o">.</span><span class="n">X</span>      <span class="c1"># dense ndarray</span>
@@ -4421,7 +4462,7 @@ only).</p>
 <div class="highlight"><pre><span></span><code><span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">log2_transform</span><span class="p">(</span><span class="n">mdata</span><span class="p">,</span> <span class="n">modality</span><span class="o">=</span><span class="s2">"peptide"</span><span class="p">)</span>
 <span class="n">mdata</span> <span class="o">=</span> <span class="n">mm</span><span class="o">.</span><span class="n">pp</span><span class="o">.</span><span class="n">normalise</span><span class="p">(</span><span class="n">mdata</span><span class="p">,</span> <span class="n">modality</span><span class="o">=</span><span class="s2">"peptide"</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"median"</span><span class="p">)</span>
 </code></pre></div>
-<p>These functions copy the input, as do <a href="../../reference/pp/add_filter/"><code>pp.add_filter</code></a>, <a href="../../reference/pp/apply_filter/"><code>pp.apply_filter</code></a>,
+<p>These functions copy the input, as do <a href="../../reference/pp/filter/"><code>pp.filter</code></a>, <a href="../../reference/pp/add_filter/"><code>pp.add_filter</code></a>, <a href="../../reference/pp/apply_filter/"><code>pp.apply_filter</code></a>,
 <a href="../../reference/pp/attach_sdrf/"><code>pp.attach_sdrf</code></a>, <a href="../../reference/pp/apply_sdrf_to_obs/"><code>pp.apply_sdrf_to_obs</code></a>, <a href="../../reference/pp/infer_protein/"><code>pp.infer_protein</code></a>, <a href="../../reference/pp/to_peptide/"><code>pp.to_peptide</code></a>,
 <a href="../../reference/pp/to_protein/"><code>pp.to_protein</code></a>, <a href="../../reference/tl/pca/"><code>tl.pca</code></a>, and <a href="../../reference/tl/umap/"><code>tl.umap</code></a>. Ignoring their return value discards the
 processed copy. Consult the API reference for other operations rather than assuming
@@ -4459,7 +4500,7 @@ not automatically recorded; see <a href="../provenance/">Provenance</a> for the 
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="October 28, 2026 06:50:48 UTC">October 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 08:32:59 UTC">December 22, 2026</span>
   </span>
 
     
@@ -4514,7 +4555,7 @@ not automatically recorded; see <a href="../provenance/">Provenance</a> for the 
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking.off", "content.tabs.link", "content.code.copy", "navigation.path", "navigation.instant", "navigation.indexes"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   <script data-mkdocs-jupyter-mathjax="{&quot;url&quot;: &quot;https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js&quot;, &quot;version&quot;: 4}">

@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../assets/custom.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1590,14 +1590,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../reference/merge_mudata/" class="md-nav__link">
+      <a href="../../reference/read/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    merge_mudata
+    read
   
 
     
@@ -1619,6 +1619,8 @@
   
     
     
+      
+        
       
         
       
@@ -1739,6 +1741,34 @@
     
   
     apply_filter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/pp/filter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    filter
   
 
     
@@ -3367,6 +3397,8 @@
       
         
       
+        
+      
     
     
     
@@ -3590,6 +3622,34 @@
     
   
     read_delpi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/io/read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    read
   
 
     
@@ -4538,29 +4598,25 @@ ptm_mdata</div>
 <div class="jp-OutputArea-child jp-OutputArea-executeResult">
 <div class="jp-OutputPrompt jp-OutputArea-prompt">Out[2]:</div>
 <div class="jp-RenderedText jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/plain" tabindex="0">
-<pre>MuData object with n_obs × n_vars = 6 × 5945
+<pre>MuData object with n_obs × n_vars = 6 × 6005
   obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
   uns:	'_log', 'sdrf'
   3 modalities
-    psm:	6 × 2310
+    psm:	6 × 2337
       obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
-      var:	'proteins', 'peptide', 'stripped_peptide', 'filename', 'scan_num', 'charge', 'peptide_length', 'expmass', 'calcmass', 'rt', 'missed_cleavages', 'semi_enzymatic', 'contaminant', 'PEP', 'score', 'q_value', 'decoy'
-      uns:	'acquisition', 'decoy', 'decoy_filter', 'filter', 'label', 'level', 'normalisation', 'quantification', 'search_engine'
-      obsm:	'filter'
-      varm:	'filter', 'search_result'
+      var:	'proteins', 'peptide', 'stripped_peptide', 'filename', 'charge', 'peptide_length', 'decoy', 'contaminant', 'scan_num', 'missed_cleavages', 'expmass', 'calcmass', 'rt', 'pep', 'score', 'q_value'
+      uns:	'acquisition', 'curation', 'label', 'level', 'normalisation', 'quantification', 'search_engine'
       layers:	None
-    peptide:	6 × 2189
+    peptide:	6 × 2209
       obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
-      var:	'peptide', 'proteins', 'stripped_peptide', 'count_psm', 'PEP', 'q_value', 'protein_group', 'peptide_type'
-      uns:	'decoy', 'decoy_filter', 'filter', 'level'
-      varm:	'filter'
-      layers:	None
-    protein:	6 × 1446
+      var:	'peptide', 'proteins', 'stripped_peptide', 'count_psm', 'count_psm_quantified', 'count_precursor', 'count_run', 'pep', 'decoy', 'contaminant', 'q_value', 'protein_group', 'peptide_type'
+      uns:	'level'
+      layers:	'count_psm', None
+    protein:	6 × 1459
       obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
-      var:	'count_psm', 'count_stripped_peptide', 'PEP', 'q_value'
-      uns:	'decoy', 'decoy_filter', 'filter', 'level'
-      varm:	'filter'
-      layers:	None</pre>
+      var:	'count_psm', 'count_stripped_peptide', 'count_peptide_quantified', 'count_run', 'residual', 'pep', 'decoy', 'contaminant', 'peptide_type', 'q_value'
+      uns:	'level'
+      layers:	'count_peptide', None</pre>
 </div>
 </div>
 </div>
@@ -4692,6 +4748,13 @@ ptm_mdata</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
+<pre>INFO - to_ptm: agg_method not given; using 'robust'.
+</pre>
+</div>
+</div>
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
 <pre>INFO - 2 contaminant accessions are not in the attached FASTA (Cont_P13645, Cont_P62937). Search engines add their own contaminant entries, so this is expected unless the same contaminants were part of the search database.
 </pre>
 </div>
@@ -4713,32 +4776,28 @@ ptm_mdata</div>
 <div class="jp-OutputArea-child jp-OutputArea-executeResult">
 <div class="jp-OutputPrompt jp-OutputArea-prompt">Out[4]:</div>
 <div class="jp-RenderedText jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/plain" tabindex="0">
-<pre>MuData object with n_obs × n_vars = 6 × 6271
+<pre>MuData object with n_obs × n_vars = 6 × 6331
   obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
   uns:	'_log', 'sdrf'
   4 modalities
-    psm:	6 × 2310
+    psm:	6 × 2337
       obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
-      var:	'proteins', 'peptide', 'stripped_peptide', 'filename', 'scan_num', 'charge', 'peptide_length', 'expmass', 'calcmass', 'rt', 'missed_cleavages', 'semi_enzymatic', 'contaminant', 'PEP', 'score', 'q_value', 'decoy'
-      uns:	'acquisition', 'decoy', 'decoy_filter', 'filter', 'label', 'level', 'normalisation', 'quantification', 'search_engine'
-      obsm:	'filter'
-      varm:	'filter', 'search_result'
+      var:	'proteins', 'peptide', 'stripped_peptide', 'filename', 'charge', 'peptide_length', 'decoy', 'contaminant', 'scan_num', 'missed_cleavages', 'expmass', 'calcmass', 'rt', 'pep', 'score', 'q_value'
+      uns:	'acquisition', 'curation', 'label', 'level', 'normalisation', 'quantification', 'search_engine'
       layers:	None
-    peptide:	6 × 2189
+    peptide:	6 × 2209
       obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
-      var:	'peptide', 'proteins', 'stripped_peptide', 'count_psm', 'PEP', 'q_value', 'protein_group', 'peptide_type'
-      uns:	'decoy', 'decoy_filter', 'filter', 'level'
-      varm:	'filter'
-      layers:	None
-    protein:	6 × 1446
+      var:	'peptide', 'proteins', 'stripped_peptide', 'count_psm', 'count_psm_quantified', 'count_precursor', 'count_run', 'pep', 'decoy', 'contaminant', 'q_value', 'protein_group', 'peptide_type'
+      uns:	'level'
+      layers:	'count_psm', None
+    protein:	6 × 1459
       obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
-      var:	'count_psm', 'count_stripped_peptide', 'PEP', 'q_value'
-      uns:	'decoy', 'decoy_filter', 'filter', 'level'
-      varm:	'filter'
-      layers:	None
+      var:	'count_psm', 'count_stripped_peptide', 'count_peptide_quantified', 'count_run', 'residual', 'pep', 'decoy', 'contaminant', 'peptide_type', 'q_value'
+      uns:	'level'
+      layers:	'count_peptide', None
     oxidation_site:	6 × 326
       obs:	'source name', 'characteristics[organism]', 'characteristics[organism part]', 'characteristics[disease]', 'characteristics[biological replicate]', 'technology type', 'comment[proteomexchange accession number]', 'comment[proteomics data acquisition method]', 'comment[technical replicate]', 'comment[instrument]', 'comment[cleavage agent details]', 'factor value[condition]', 'factor value[time point]'
-      var:	'count_psm', 'peptide', 'count_peptide', 'count_stripped_peptide', 'modified_protein', 'count_site'
+      var:	'count_psm', 'peptide', 'count_peptide', 'count_stripped_peptide', 'modified_protein', 'count_site', 'contaminant'
       uns:	'level'
       layers:	None</pre>
 </div>
@@ -5208,7 +5267,7 @@ ptm_mdata["oxidation_site"].to_df().T</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="October 28, 2026 06:50:48 UTC">October 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 08:32:59 UTC">December 22, 2026</span>
   </span>
 
     
@@ -5263,7 +5322,7 @@ ptm_mdata["oxidation_site"].to_df().T</div>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking.off", "content.tabs.link", "content.code.copy", "navigation.path", "navigation.instant", "navigation.indexes"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   <script data-mkdocs-jupyter-mathjax="{&quot;url&quot;: &quot;https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js&quot;, &quot;version&quot;: 4}">
