@@ -67,7 +67,7 @@ TMT126          t0h               Homo sapiens  ...                       t0    
 TMT127          t1h               Homo sapiens  ...                       t1                       t1h
 ```
 
-All four arguments are optional, and the call above passes none of them:
+All arguments are optional, and the call above passes none of them:
 
 - **`on`** (optional, default `None`) — the match key. `None` resolves it per modality, from that
   modality's own `.uns["label"]`: `comment[label]` where the label is `tmt` (observations are channels), and
@@ -86,6 +86,8 @@ All four arguments are optional, and the call above passes none of them:
   column to rename samples by it (see below).
 - **`order_obs`** (optional, default `True`) — put the observations in SDRF row order (see below);
   `False` keeps the reader's order.
+- **`drop_unmatched`** (optional, default `True`) — remove the observations absent from the SDRF
+  (see below); `False` keeps them with `NaN` metadata.
 
 **Projectable columns only.** A column that takes more than one value within a key group cannot be
 represented per observation. Above, each channel spans 12 fractions, so `comment[data file]` and
@@ -101,11 +103,25 @@ Plots turn the first appearance of each `.obs` value into its category order, so
 order ends up on every axis and legend. By default `apply_sdrf_to_obs()` reorders the observations
 to follow the SDRF rows instead: each observation takes the position of the first SDRF row carrying
 its match key (a channel that spans 12 fraction rows takes its first), and every modality, the
-`MuData`-level `.obs`, `.X`, `.layers`, and `.obsm` move together.
+`MuData`-level `.obs`, `.X`, `.layers`, and `.obsm` move together. Pass `order_obs=False` to keep the
+reader's order.
 
-Observations absent from the SDRF — blank or reference channels, typically — are not dropped. They
-follow the matched ones in their original order with `NaN` metadata, and leave through an `obs`
-[`filter()`](../reference/pp/filter.md). Pass `order_obs=False` to keep the reader's order.
+### Channels and runs absent from the SDRF are removed
+
+An empty TMT channel, or a run searched along but not listed in the SDRF, is removed from every
+modality, and a warning names it:
+
+```text
+WARNING - apply_sdrf_to_obs: removed 1 of 6 observation(s) absent from the SDRF
+          (drop_unmatched=False keeps them): ['TMT131']
+```
+
+Check the names: a channel or file name misspelled in the SDRF removes a real sample. Pass
+`drop_unmatched=False` to keep these observations; they follow the matched ones with `NaN` metadata.
+When nothing matches the SDRF, nothing is removed.
+
+As with an `obs` [`filter()`](../reference/pp/filter.md), only the samples leave: `.var` keeps the
+identifications of a removed run.
 
 ### Naming samples with `set_index`
 
@@ -121,6 +137,7 @@ mdata = mm.pp.apply_sdrf_to_obs(
     columns=["source name", "factor value[condition]"],  # optional, default None: project every projectable column
     set_index="source name",                             # optional, default None: keep obs.index unchanged
     order_obs=True,                                      # optional, default True: obs in SDRF row order
+    drop_unmatched=True,                                 # optional, default True: remove obs absent from the SDRF
 )
 
 mdata["psm"].obs

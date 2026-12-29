@@ -186,6 +186,7 @@ def apply_sdrf_to_obs(
     columns: str | Sequence[str] | None = None,
     set_index: str | None = None,
     order_obs: bool = True,
+    drop_unmatched: bool = True,
 ) -> MuData:
     """
     Project columns of the attached SDRF (``.uns["sdrf"]``) onto each modality's `.obs`.
@@ -201,6 +202,9 @@ def apply_sdrf_to_obs(
     into the SDRF (plate wells, acquisition sequence) carries into `.obs` and into the category
     order every plot derives from it. Readers order `.obs` by file name or quant-table column.
 
+    Observations absent from the SDRF (empty TMT channels, runs without an SDRF row) are removed, and a
+    warning names them.
+
     Parameters:
         mdata: `MuData` with an SDRF attached via [`attach_sdrf`][msmu.pp.attach_sdrf].
         on: SDRF column (or list of columns) matched against ``.obs.index``. Default `None` auto-picks:
@@ -215,13 +219,17 @@ def apply_sdrf_to_obs(
             Default `None` keeps the index.
         order_obs: Reorder every modality's `.obs`, and the global `.obs`, to the SDRF row order: each
             observation takes the position of the first SDRF row carrying its match key, and
-            observations absent from the SDRF follow the matched ones in their current order
-            (none is dropped; samples leave through an `obs` [`filter`][msmu.pp.filter]).
-            Default `True`; `False` keeps the reader's order.
+            observations absent from the SDRF, when kept, follow the matched ones in their current
+            order. Default `True`; `False` keeps the reader's order.
+        drop_unmatched: Remove the observations absent from the SDRF from every modality; a warning names
+            them. Only `.obs` is reduced: as with an `obs` [`filter`][msmu.pp.filter], `.var` keeps every
+            row. When no observation matches, none is removed. Default `True`; `False` keeps them with
+            missing metadata.
 
     Returns:
         A copy of ``mdata`` with projected SDRF columns merged into each modality's `.obs` and, by
-        default, `.obs` in SDRF row order; ``.uns["sdrf"]`` is left unchanged as the source of truth.
+        default, only the observations in the SDRF, in SDRF row order; ``.uns["sdrf"]`` is left unchanged as
+        the source of truth.
     """
     if not isinstance(mdata, md.MuData):
         raise TypeError("mdata must be a MuData object.")
@@ -247,7 +255,7 @@ def apply_sdrf_to_obs(
     on, sdrf, composite_parts = _resolve_match_on(on, sdrf)
     requested_columns = _normalise_sdrf_columns(columns)
 
-    out = _copy_in_sdrf_order(mdata, sdrf, on=on) if order_obs else copy_mudata(mdata)
+    out = _copy_aligned_to_sdrf(mdata, sdrf, on=on, order_obs=order_obs, drop_unmatched=drop_unmatched)
     projected_columns: list[str] = []  # preserve SDRF column order, deduped across modalities
     for mod_name in out.mod.keys():
         adata = out.mod[mod_name]
@@ -269,9 +277,8 @@ def apply_sdrf_to_obs(
         out.obs = _merge_obs_metadata(out.obs, _collect_mudata_obs_metadata(out, projected_columns))
     else:
         # Report the fact, not a verdict: an empty projection can be multi-set TMT (needs split_tmt),
-        # a mismatched `on`/SDRF, or simply that obs and SDRF don't share a granularity. Some obs
-        # staying unmatched is normal too (blank/reference TMT channels absent from the SDRF), so this
-        # is a hint to inspect -- not an instruction.
+        # a mismatched `on`/SDRF, or simply that obs and SDRF don't share a granularity, so this is a
+        # hint to inspect -- not an instruction.
         logger.warning(
             "apply_sdrf_to_obs: nothing was projected onto obs. Possible causes: multi-set TMT "
             "(obs are channels but the SDRF spans channel x set -> split_tmt first), or the `on` key "
@@ -334,29 +341,48 @@ def _default_sdrf_match_key(adata) -> str:
     return "comment[label]" if adata.uns.get("label") == "tmt" else "comment[data file]"
 
 
-def _copy_in_sdrf_order(mdata: MuData, sdrf: pd.DataFrame, *, on: str | None) -> MuData:
-    """Copy ``mdata`` with its observations in SDRF row order.
+def _copy_aligned_to_sdrf(
+    mdata: MuData, sdrf: pd.DataFrame, *, on: str | None, order_obs: bool, drop_unmatched: bool
+) -> MuData:
+    """Copy ``mdata`` with its observations reduced to those in the SDRF and in SDRF row order, as asked.
 
-    Slicing the MuData by the reordered obs names moves every modality's obs, ``X``, layers, and obsm
-    together and rebuilds the global obs, so the order changes in exactly one place. A MuData whose
+    Slicing the MuData by the selected obs names moves every modality's obs, ``X``, layers, and obsm
+    together and rebuilds the global obs, so the observations change in exactly one place. A MuData whose
     obs already follow the SDRF is copied as is.
+
+    An observation is matched when any modality matches it, so the modalities stay on the same samples
+    even where one of them resolves to a key its observations do not carry (a TMT peptide modality
+    without ``uns["label"]``). With no match at all the key is wrong rather than every sample unwanted,
+    so nothing is removed and the projection reports the unmatched keys.
     """
-    ordered_obs_names = _obs_names_in_sdrf_order(mdata, sdrf, on=on)
-    if ordered_obs_names == list(mdata.obs_names):
+    rank_by_obs_name = _sdrf_rank_by_obs_name(mdata, sdrf, on=on)
+    obs_names = list(mdata.obs_names)
+    if drop_unmatched and rank_by_obs_name:
+        dropped = [obs_name for obs_name in obs_names if obs_name not in rank_by_obs_name]
+        if dropped:
+            logger.warning(
+                "apply_sdrf_to_obs: removed %d of %d observation(s) absent from the SDRF "
+                "(drop_unmatched=False keeps them): %s",
+                len(dropped),
+                len(obs_names),
+                dropped,
+            )
+            obs_names = [obs_name for obs_name in obs_names if obs_name in rank_by_obs_name]
+    if order_obs:
+        # sorted() is stable: ties and unmatched observations keep their current relative order
+        obs_names = sorted(obs_names, key=lambda obs_name: rank_by_obs_name.get(obs_name, len(sdrf)))
+    if obs_names == list(mdata.obs_names):
         return copy_mudata(mdata)
-    return mdata[ordered_obs_names, :].copy()
+    return mdata[obs_names, :].copy()
 
 
-def _obs_names_in_sdrf_order(mdata: MuData, sdrf: pd.DataFrame, *, on: str | None) -> list[str]:
-    """Global obs names sorted by the SDRF row in which each observation's match key first appears.
+def _sdrf_rank_by_obs_name(mdata: MuData, sdrf: pd.DataFrame, *, on: str | None) -> dict[str, int]:
+    """The SDRF row in which each observation's match key first appears; unmatched observations are left out.
 
-    A key spanning several SDRF rows (fractions, technical replicates) takes its first row.
-    Observations absent from the SDRF keep their relative order after every matched one; they are
-    not dropped, since removing samples is ``filter``'s job. The match key is resolved per
-    modality exactly as the projection does, and a key missing from the SDRF is left for the
-    projection to report.
+    A key spanning several SDRF rows (fractions, technical replicates) takes its first row. The match
+    key is resolved per modality exactly as the projection does, and a key missing from the SDRF is
+    left for the projection to report.
     """
-    unmatched_rank = len(sdrf)
     rank_by_obs_name: dict[str, int] = {}
     for adata in mdata.mod.values():
         match_key = on if on is not None else _default_sdrf_match_key(adata)
@@ -369,8 +395,7 @@ def _obs_names_in_sdrf_order(mdata: MuData, sdrf: pd.DataFrame, *, on: str | Non
             rank = rank_by_key.get(obs_name)
             if rank is not None:
                 rank_by_obs_name[obs_name] = min(rank, rank_by_obs_name.get(obs_name, rank))
-    # sorted() is stable: ties and unmatched observations keep their current relative order
-    return sorted(mdata.obs_names, key=lambda obs_name: rank_by_obs_name.get(obs_name, unmatched_rank))
+    return rank_by_obs_name
 
 
 def _resolve_match_on(

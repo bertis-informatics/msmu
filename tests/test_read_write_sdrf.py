@@ -564,7 +564,7 @@ def test_apply_sdrf_populates_mdata_level_obs():
     assert list(out.obs["source name"]) == ["t0h", "t1h"]
 
 
-def test_apply_sdrf_warns_on_unmatched_obs_keys(monkeypatch):
+def test_apply_sdrf_warns_on_unmatched_obs_keys_it_keeps(monkeypatch):
     seen: list[str] = []
     monkeypatch.setattr(
         meta_module.logger,
@@ -576,7 +576,7 @@ def test_apply_sdrf_warns_on_unmatched_obs_keys(monkeypatch):
     mdata.mod["psm"].uns["label"] = "tmt"
     mdata = mm.pp.attach_sdrf(mdata, sdrf, validate=False)
 
-    out = mm.pp.apply_sdrf_to_obs(mdata)
+    out = mm.pp.apply_sdrf_to_obs(mdata, drop_unmatched=False)
 
     assert any("absent from SDRF" in message for message in seen)
     assert out.mod["psm"].obs["source name"].iloc[0] == "t0h"
@@ -695,14 +695,70 @@ def test_apply_sdrf_orders_every_modality_together():
 
 
 def test_apply_sdrf_keeps_unmatched_obs_after_matched_ones_in_their_own_order():
-    # blank/reference channels absent from the SDRF are not dropped (that is apply_filter's job)
     mdata = _make_mdata(["blank_2", "a", "blank_1", "b"])
     mdata = mm.pp.attach_sdrf(mdata, _label_free_sdrf(["b", "a"]), validate=False)
 
-    out = mm.pp.apply_sdrf_to_obs(mdata)
+    out = mm.pp.apply_sdrf_to_obs(mdata, drop_unmatched=False)
 
     assert list(out.mod["psm"].obs_names) == ["b", "a", "blank_2", "blank_1"]
     assert out.mod["psm"].obs["source name"].isna().tolist() == [False, False, True, True]
+
+
+# --- observations absent from the SDRF ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("order_obs, expected", [(True, ["b", "a"]), (False, ["a", "b"])])
+def test_apply_sdrf_removes_runs_absent_from_the_sdrf_and_names_them(caplog, order_obs, expected):
+    mdata = _make_mdata(["blank_2", "a", "blank_1", "b"])
+    mdata.mod["psm"].X = np.array([[20.0], [1.0], [10.0], [2.0]])
+    mdata = mm.pp.attach_sdrf(mdata, _label_free_sdrf(["b", "a"]), validate=False)
+
+    out = mm.pp.apply_sdrf_to_obs(mdata, order_obs=order_obs)
+
+    assert list(out.obs_names) == list(out.mod["psm"].obs_names) == expected
+    assert out.mod["psm"].X[:, 0].tolist() == [{"a": 1.0, "b": 2.0}[name] for name in expected]
+    assert out.obs["source name"].notna().all()
+    assert "removed 2 of 4 observation(s)" in caplog.text
+    assert "['blank_2', 'blank_1']" in caplog.text
+    assert list(mdata.obs_names) == ["blank_2", "a", "blank_1", "b"]
+
+
+def test_apply_sdrf_set_index_works_with_an_empty_tmt_channel():
+    mdata = _make_mdata(["TMT126", "TMT127", "TMT131"])
+    mdata.mod["psm"].uns["label"] = "tmt"
+    mdata = mm.pp.attach_sdrf(mdata, _SDRF_TMT_FRAC, validate=False)
+
+    out = mm.pp.apply_sdrf_to_obs(mdata, set_index="source name")
+
+    assert list(out.obs_names) == ["t0h", "t1h"]
+
+
+def test_apply_sdrf_removes_nothing_when_nothing_matches(caplog):
+    mdata = mm.pp.attach_sdrf(_make_mdata(["x", "y"]), _label_free_sdrf(["a", "b"]), validate=False)
+
+    out = mm.pp.apply_sdrf_to_obs(mdata)
+
+    assert list(out.obs_names) == ["x", "y"]
+    assert "removed" not in caplog.text
+    assert "absent from SDRF" in caplog.text
+
+
+def test_apply_sdrf_keeps_modalities_on_the_same_samples_when_one_does_not_match():
+    # a peptide modality has no uns["label"], so its channels are looked up among the data files
+    obs = pd.DataFrame(index=["TMT126", "TMT127", "TMT131"])
+    mdata = MuData(
+        {
+            name: AnnData(X=np.ones((3, 1)), obs=obs.copy(), var=pd.DataFrame(index=[f"{name}_1"]))
+            for name in ("psm", "peptide")
+        }
+    )
+    mdata.mod["psm"].uns["label"] = "tmt"
+    sdrf = _SDRF_TMT_FRAC.assign(**{"comment[data file]": ["f1.raw", "f1.raw", "f2.raw", "f2.raw"]})
+    mdata = mm.pp.attach_sdrf(mdata, sdrf, validate=False)
+
+    out = mm.pp.apply_sdrf_to_obs(mdata)
+
+    assert list(out.mod["psm"].obs_names) == list(out.mod["peptide"].obs_names) == ["TMT126", "TMT127"]
 
 
 def test_apply_sdrf_order_obs_false_keeps_reader_order():
