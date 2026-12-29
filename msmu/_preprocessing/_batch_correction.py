@@ -5,9 +5,10 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from .._utils._mudata import get_anndata_mod, get_mudata
+from .._utils._anndata import _drop_decoy_features, _get_target_feature_mask, _replace_target_columns
+from .._utils._mudata import copy_mudata, get_anndata_mod, get_mudata
 from .._core._provenance import log_provenance
-from .._core._blockdiag import dense_block, is_sparse, to_observed_sparse
+from .._core._blockdiag import dense_block, is_sparse, require_quantification, to_observed_sparse
 from ..logging_utils import get_logger
 
 logger = get_logger(__name__)
@@ -29,8 +30,9 @@ MIN_BATCHES_FOR_SCALE_RESTORE: int = 2
 def correct_batch_effect(
     mdata: md.MuData,
     modality: str,
+    *,
     method: Literal["gis", "median_center", "combat", "continuous"],
-    category: str,
+    batch_key: str,
     layer: str | None = None,
     gis_samples: list[str] | None = None,
     drop_gis: bool = True,
@@ -55,7 +57,7 @@ def correct_batch_effect(
     Parameters:
         mdata: `MuData` object to batch correct.
         method: Batch correction method to use. Options are `'gis'`, `'median_center'`, `'combat'`, `'continuous'`.
-        category: Category in `.obs` to use for batch correction.
+        batch_key: Column in `.obs` that names each sample's batch.
         modality: Modality to batch correct.
         layer: Layer to batch correct. If `None`, the default layer (`.X`) will be used.
         gis_samples: List of GIS samples.
@@ -64,6 +66,10 @@ def correct_batch_effect(
 
     Returns:
         Batch corrected `MuData` object.
+
+    Notes:
+        Decoy features (`.var["decoy"] == 1`) are always left out of the correction and keep their
+        values.
 
     References:
         <a id="ref-colange-2025"></a>
@@ -80,9 +86,9 @@ def correct_batch_effect(
         > *Molecular & Cellular Proteomics* 16, 873–890 (2017).
         > [https://doi.org/10.1074/mcp.M116.065524](https://doi.org/10.1074/mcp.M116.065524).
     """
-    mdata = mdata.copy()
+    mdata = copy_mudata(mdata)
     adata = get_anndata_mod(mdata, modality)
-    input_arr = adata.X if layer is None else adata.layers[layer]
+    input_arr = require_quantification(adata.X, "correct_batch_effect") if layer is None else adata.layers[layer]
     input_was_sparse = is_sparse(input_arr)
     input_dtype = input_arr.dtype if input_was_sparse else None
 
@@ -90,7 +96,7 @@ def correct_batch_effect(
         mdata=mdata,
         modality=modality,
         layer=layer,
-        category=category,
+        batch_key=batch_key,
         log_transformed=log_transformed,
     )
 
@@ -117,6 +123,7 @@ def correct_batch_effect(
         method,
         corrected_arr.shape,
     )
+    corrected_arr = _replace_target_columns(input_arr, corrected_arr, _get_target_feature_mask(adata.var))
 
     # gis / median_center / continuous apply their correction subtractively (``_correct``), so a sparse
     # input keeps its absent-cell pattern -- re-sparsify to recover the memory the densify spent. ComBat
@@ -141,21 +148,26 @@ class BatchCorrector:
         mdata: md.MuData,
         modality: str,
         layer: str | None = None,
-        category: str | None = None,
+        batch_key: str | None = None,
         log_transformed: bool = True,
     ):
         self.mdata = mdata
         self.modality = modality
         self.layer = layer
-        self.category = category
+        self.batch_key = batch_key
         self.log_transformed = log_transformed
-        self.adata = get_anndata_mod(self.mdata, self.modality)
+        # The correction is estimated from the targets only; the caller writes it into the target
+        # columns and leaves the decoys unchanged.
+        self.adata = _drop_decoy_features(get_anndata_mod(self.mdata, self.modality))
 
-        self.original_arr = self.adata.X if self.layer is None else self.adata.layers[self.layer]
+        original_arr = self.adata.X if self.layer is None else self.adata.layers[self.layer]
         # Batch correction (median/ComBat/lowess) works on a dense array; densify a sparse
         # block-diagonal with NaN for absent cells (0-fill would corrupt the corrections).
-        if is_sparse(self.original_arr):
-            self.original_arr = dense_block(self.original_arr).astype(self.original_arr.dtype)
+        if is_sparse(original_arr):
+            original_arr = dense_block(original_arr).astype(original_arr.dtype)
+        # A view without the decoys hands out an anndata ArrayView, on which np.nanmedian returns
+        # wrong values; work on a plain array.
+        self.original_arr = np.asarray(original_arr)
         self.corrected_arr: np.ndarray | None = None  # placeholder for corrected array
 
     def gis(self, gis_samples: list[str]):
@@ -277,9 +289,9 @@ class BatchCorrector:
         """
         Continuous batch correction using lowess.
 
-        Treats ``category`` as an ORDERED continuous covariate (e.g., acquisition / run order): the
+        Treats ``batch_key`` as an ORDERED continuous covariate (e.g., acquisition / run order): the
         per-feature trend against the batch index is fitted with lowess and removed. It is not meant
-        for an unordered/nominal batch label. Note the batch index orders ``category`` by its
+        for an unordered/nominal batch label. Note the batch index orders ``batch_key`` by its
         sorted-unique values, so a numeric run order stored as strings sorts lexicographically.
 
         reference: Diagnostics and correction of batch effects in large-scale proteomic studies: a tutorial
@@ -315,8 +327,8 @@ class BatchCorrector:
         return self.corrected_arr
 
     def _make_batch_matrix(self) -> tuple[np.ndarray, np.ndarray]:
-        obs_category = self.mdata.obs[self.category]
-        batches, batch_idx = np.unique(obs_category, return_inverse=True)
+        obs_batch = self.mdata.obs[self.batch_key]
+        batches, batch_idx = np.unique(obs_batch, return_inverse=True)
         return batches, batch_idx
 
     def _feature_batch_count(self, batch_idx: np.ndarray, n_batches: int) -> np.ndarray:

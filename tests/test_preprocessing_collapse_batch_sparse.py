@@ -175,20 +175,20 @@ def test_collapse_obs_non_blockdiag_sparse_falls_back_to_dense():
 # ---------------------------------------------------------- correct_batch_effect
 def test_correct_batch_effect_sparse_matches_dense():
     sparse_out = correct_batch_effect(
-        _make_sparse(), modality="psm", method="median_center", category="batch"
+        _make_sparse(), modality="psm", method="median_center", batch_key="batch"
     )
     dense_out = correct_batch_effect(
-        _make_dense(), modality="psm", method="median_center", category="batch"
+        _make_dense(), modality="psm", method="median_center", batch_key="batch"
     )
     pd.testing.assert_frame_equal(to_dense_df(sparse_out["psm"]), to_dense_df(dense_out["psm"]))
 
 
 def test_correct_batch_effect_zero_fill_would_differ():
     naive = correct_batch_effect(
-        _make_zero_filled(), modality="psm", method="median_center", category="batch"
+        _make_zero_filled(), modality="psm", method="median_center", batch_key="batch"
     )
     correct = correct_batch_effect(
-        _make_dense(), modality="psm", method="median_center", category="batch"
+        _make_dense(), modality="psm", method="median_center", batch_key="batch"
     )
     assert not to_dense_df(naive["psm"]).equals(to_dense_df(correct["psm"])), (
         "0-fill and NaN-aware batch correction coincided -- fixture cannot discriminate"

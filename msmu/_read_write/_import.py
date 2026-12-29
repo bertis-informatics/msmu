@@ -39,6 +39,7 @@ def _sample_names_from_obs(mdata: md.MuData, index_name: str | None) -> dict[str
 def add_quant(
     mdata: md.MuData,
     quant_data: str | PathLike[str] | pd.DataFrame,
+    *,
     quant_tool: str,
     index_name: str | None = None,
 ) -> md.MuData:
@@ -96,7 +97,7 @@ def add_quant(
 
     if "peptide" in mdata.mod:
         # A peptide identification layer already exists (e.g., to_peptide was run before
-        # add_quant). Preserve its var/uns -- protein mapping, q-values, decoy -- and only
+        # add_quant). Preserve its var/uns -- protein mapping, q-values, decoy rows -- and only
         # fill the quantification matrix, aligning FlashLFQ intensities onto the existing
         # peptide (var) and sample (obs) axes. Peptides identified but not quantified by
         # FlashLFQ stay NaN; peptides quantified by FlashLFQ but absent from the
@@ -113,8 +114,6 @@ def add_quant(
         mdata = add_modality(mdata=mdata, adata=peptide_adata, mod_name="peptide")
         logger.info("Added quantification modality 'peptide' using %s data.", quant_tool)
         logger.debug("Added peptide quantification matrix with shape %s.", input_arr.shape)
-
-    mdata.update_obs()
 
     return mdata
 

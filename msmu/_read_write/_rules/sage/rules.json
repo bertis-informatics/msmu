@@ -1,0 +1,105 @@
+{
+  "schema_version": "0.11",
+  "file_version": "1",
+  "software_name": "Sage",
+  "software_version_pattern": "^0\\.",
+  "hierarchy": "psm",
+  "parameter_file": "required",
+  "tables": [
+    {
+      "input": {
+        "shape": "long",
+        "extensions": [".tsv"]
+      },
+      "base": {
+        "defaults": {
+          "var": {"type": "string", "required": true, "per_feature": "first"},
+          "obs": {"type": "string", "required": true},
+          "layers": {"encoding_mode": "numeric", "type": "number", "required": false}
+        }
+      },
+      "levels": {
+        "psm": {
+          "axis": {
+            "obs_keys": ["filename"],
+            "var_keys": ["PSM"]
+          },
+          "measurements": {
+            "primary_layer": "score",
+            "repeated_cells": {"mode": "error"},
+            "layers": [
+              {"name": "score", "source": "hyperscore"},
+              {"name": "q_value", "source": "spectrum_q"},
+              {"name": "peptide_q", "source": "peptide_q"},
+              {"name": "protein_q", "source": "protein_q"},
+              {"name": "log10_PEP", "source": "posterior_error"},
+              {"name": "rt", "source": "rt"},
+              {"name": "expmass", "source": "expmass"},
+              {"name": "calcmass", "source": "calcmass"},
+              {"name": "ms2_intensity", "source": "ms2_intensity"},
+              {"name": "isotope_error", "source": "isotope_error"},
+              {"name": "precursor_ppm", "source": "precursor_ppm"},
+              {"name": "fragment_ppm", "source": "fragment_ppm"},
+              {"name": "delta_next", "source": "delta_next"},
+              {"name": "delta_best", "source": "delta_best"},
+              {"name": "aligned_rt", "source": "aligned_rt"},
+              {"name": "predicted_rt", "source": "predicted_rt"},
+              {"name": "delta_rt_model", "source": "delta_rt_model"},
+              {"name": "ion_mobility", "source": "ion_mobility"},
+              {"name": "predicted_mobility", "source": "predicted_mobility"},
+              {"name": "delta_mobility", "source": "delta_mobility"},
+              {"name": "matched_peaks", "source": "matched_peaks"},
+              {"name": "longest_b", "source": "longest_b"},
+              {"name": "longest_y", "source": "longest_y"},
+              {"name": "longest_y_pct", "source": "longest_y_pct"},
+              {"name": "matched_intensity_pct", "source": "matched_intensity_pct"},
+              {"name": "scored_candidates", "source": "scored_candidates"},
+              {"name": "poisson", "source": "poisson"},
+              {"name": "sage_discriminant_score", "source": "sage_discriminant_score"}
+            ]
+          },
+          "columns": {
+            "obs": [
+              {"name": "filename", "source": "filename"}
+            ],
+            "var": [
+              {"name": "PSM", "source": "psm_id"},
+              {"name": "peptide", "source": "peptide"},
+              {"name": "proteins", "source": "proteins", "roles": ["protein_assignment", "fasta_accessions"]},
+              {"name": "charge", "source": "charge", "type": "integer"},
+              {"name": "scan_num", "source": "scannr"},
+              {"name": "rank", "source": "rank", "type": "integer", "required": false},
+              {"name": "missed_cleavages", "source": "missed_cleavages", "type": "integer"},
+              {"name": "num_proteins", "source": "num_proteins", "type": "integer", "required": false},
+              {"name": "peptide_len", "source": "peptide_len", "type": "integer", "required": false},
+              {"name": "semi_enzymatic", "source": "semi_enzymatic", "type": "integer", "required": false},
+              {"name": "ProForma_peptide", "inputs": ["peptide"], "how": "stripped_sequence"},
+              {
+                "name": "ProForma_peptidoform",
+                "inputs": ["peptide"],
+                "how": "proforma_sequence",
+                "case_sensitive": false,
+                "unknown_policy": "preserve"
+              },
+              {"name": "label", "source": "label", "type": "integer"},
+              {"name": "apb_Decoy", "inputs": ["label"], "how": "decoy", "equals": "-1"},
+              {"name": "apb_Contaminant", "how": "unmarked"}
+            ]
+          },
+          "sequence_syntax": {
+            "vendor_sequence": {
+              "parser": "token_regex",
+              "token_pattern": "^\\[(?P<nterm>[^\\]]+)\\]-|\\[(?P<residue>[^\\]]+)\\]",
+              "token_position": "after_residue"
+            }
+          },
+          "modification_map": {
+            "+57.0215": "UNIMOD:4",
+            "+15.9949": "UNIMOD:35",
+            "+42.0106": "UNIMOD:1"
+          }
+        }
+      }
+    }
+  ]
+}

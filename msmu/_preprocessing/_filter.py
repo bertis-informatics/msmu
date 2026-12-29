@@ -2,15 +2,25 @@ from __future__ import annotations
 
 from typing import Literal
 
+import numpy as np
 import pandas as pd
+from anndata import AnnData
 from mudata import MuData
 
-from .._utils._mudata import get_anndata_mod, get_mudata_mod_as_mutable
+from .._utils._anndata import DECOY_COLUMN, _get_target_feature_mask
+from .._utils._deprecation import warn_deprecated
+from .._utils._mudata import copy_mudata, get_anndata_mod, replace_modality
 from .._core._provenance import log_provenance
-from .._core._status import MuDataStatus
 from ..logging_utils import get_logger
 
 logger = get_logger(__name__)
+
+# numpy dtype kinds of a string matrix: object (as an h5mu file returns strings), unicode and bytes.
+_STRING_DTYPE_KINDS = frozenset("OUS")
+
+
+def _warn_deprecated_filter_function(function_name: str) -> None:
+    warn_deprecated(f"{function_name} is deprecated; use msmu.pp.filter instead.")
 
 
 @log_provenance
@@ -26,6 +36,8 @@ def add_filter(
     name: str | None = None,
 ) -> MuData:
     """
+    Deprecated; use [`filter`][msmu.pp.filter], which evaluates the condition and filters in one call.
+
     Adds a filter to the specified modality in the `MuData` object based on the given condition.
 
     Missing source values never pass, including for negated conditions. Matrix
@@ -46,16 +58,18 @@ def add_filter(
 
     Returns:
         `MuData` object with the added filter.
+
+    Notes:
+        Calling this function emits `DeprecationWarning`.
     """
+    _warn_deprecated_filter_function("add_filter")
 
     if name is not None and (not isinstance(name, str) or not name.strip() or "/" in name):
         raise ValueError("name must be a nonblank string without slashes")
 
-    mdata = mdata.copy()
-    mstatus = MuDataStatus(mdata)
+    mdata = copy_mudata(mdata)
 
-    if on in {"varm", "obsm"} and key is None:
-        raise ValueError("key must be provided when on is 'varm' or 'obsm'.")
+    _require_key_for_matrix_source(on, key)
 
     filter_name = f"{column}_{keep}_{value}"
     if on in {"varm", "obsm"}:
@@ -64,39 +78,8 @@ def add_filter(
         filter_name = name
     adata = get_anndata_mod(mdata, modality)
 
-    if on == "var":
-        source_df = adata.var
-        store_axis = "varm"
-    elif on == "obs":
-        source_df = adata.obs
-        store_axis = "obsm"
-    elif on == "varm":
-        if key not in adata.varm:
-            raise ValueError(f"Key {key} not found in {modality}.varm")
-        source_df = pd.DataFrame(adata.varm[key], index=adata.var_names)
-        store_axis = "varm"
-    elif on == "obsm":
-        if key not in adata.obsm:
-            raise ValueError(f"Key {key} not found in {modality}.obsm")
-        source_df = pd.DataFrame(adata.obsm[key], index=adata.obs_names)
-        store_axis = "obsm"
-    else:
-        raise ValueError(f"Unknown filter target: {on}")
-
-    if column not in source_df.columns:
-        raise ValueError(f"Column '{column}' not found in {modality}.{on}")
-
-    column_values = source_df[column]
-    if not isinstance(column_values, pd.Series):
-        raise ValueError(f"Column '{column}' must identify a single column in {modality}.{on}")
-
-    has_decoy = mstatus.__getattribute__(modality).has_decoy
-    if on == "var" and has_decoy and column not in adata.uns["decoy"].columns:
-        raise ValueError(
-            f"Column '{column}' is missing from {modality}.uns['decoy']; variable filters apply to "
-            f"decoys too. Add it with mm.dt.assign(..., modality='{modality}', on='decoy') or "
-            f"mm.dt.map(..., target='{modality}.decoy') before adding the filter."
-        )
+    column_values = _get_filter_source_column(adata, modality, column, on, key)
+    store_axis = "varm" if _is_variable_filter(on) else "obsm"
 
     condition = {"on": on, "key": key if on in {"varm", "obsm"} else None,
                  "column": column, "keep": keep, "value": value}
@@ -110,7 +93,7 @@ def add_filter(
     ):
         raise ValueError(f"Filter name {filter_name!r} already exists without a recorded condition")
 
-    mask = _mask_boolean_filter(series_to_mask=column_values, keep=keep, value=value)
+    mask = _mask_boolean_filter(values_to_mask=column_values, keep=keep, value=value)
 
     if store_axis == "varm":
         if "filter" not in adata.varm.keys():
@@ -128,28 +111,52 @@ def add_filter(
     else:
         adata.uns["filter"] = list(dict.fromkeys([*adata.uns["filter"], filter_name]))
 
-    # add filter for decoy (only supported for variable-level filters)
-    if store_axis == "varm" and has_decoy:
-        decoy_df = adata.uns["decoy"]
-        if on == "var":
-            decoy_mask = _mask_boolean_filter(series_to_mask=decoy_df[column], keep=keep, value=value)
-        else:
-            decoy_mask = mask.reindex(decoy_df.index).fillna(False)
-
-        if "decoy_filter" not in adata.uns:
-            adata.uns["decoy_filter"] = decoy_mask.to_frame(name=filter_name)
-        else:
-            adata.uns["decoy_filter"][filter_name] = decoy_mask
-
     if name is not None:
         adata.uns.setdefault("filter_conditions", {})[filter_name] = condition
 
     return mdata
 
 
-def _mask_boolean_filter(series_to_mask: pd.Series, keep, value):
+def _require_key_for_matrix_source(on: str, key: str | None) -> None:
+    if on in {"varm", "obsm"} and key is None:
+        raise ValueError("key must be provided when on is 'varm' or 'obsm'.")
+
+
+def _is_variable_filter(on: str) -> bool:
+    """Whether a filter source is aligned with the variables (`.var` or a `.varm` table)."""
+    return on in {"var", "varm"}
+
+
+def _get_filter_source_column(adata: AnnData, modality: str, column: str, on: str, key: str | None) -> pd.Series:
+    """The column a `.var`/`.obs`/`.varm`/`.obsm` filter reads, indexed by the axis it filters."""
+    if on == "var":
+        source_df = adata.var
+    elif on == "obs":
+        source_df = adata.obs
+    elif on == "varm":
+        if key not in adata.varm:
+            raise ValueError(f"Key {key} not found in {modality}.varm")
+        source_df = pd.DataFrame(adata.varm[key], index=adata.var_names)
+    elif on == "obsm":
+        if key not in adata.obsm:
+            raise ValueError(f"Key {key} not found in {modality}.obsm")
+        source_df = pd.DataFrame(adata.obsm[key], index=adata.obs_names)
+    else:
+        raise ValueError(f"Unknown filter target: {on}")
+
+    if column not in source_df.columns:
+        raise ValueError(f"Column '{column}' not found in {modality}.{on}")
+
+    column_values = source_df[column]
+    if not isinstance(column_values, pd.Series):
+        raise ValueError(f"Column '{column}' must identify a single column in {modality}.{on}")
+
+    return column_values
+
+
+def _mask_boolean_filter(values_to_mask: pd.Series | pd.DataFrame, keep, value):
     # Missing source values never satisfy a condition, including negated conditions.
-    values = series_to_mask
+    values = values_to_mask
     if keep == "eq":
         mask = values == value
     elif keep == "ne":
@@ -179,6 +186,8 @@ def apply_filter(
     columns: list[str] | None = None,
 ) -> MuData:
     """
+    Deprecated; use [`filter`][msmu.pp.filter], which evaluates the condition and filters in one call.
+
     Applies the filter to the specified modality in the `MuData` object.
 
     Parameters:
@@ -194,12 +203,16 @@ def apply_filter(
 
     Returns:
         `MuData` object with the filter applied.
+
+    Notes:
+        Calling this function emits `DeprecationWarning`.
     """
+    _warn_deprecated_filter_function("apply_filter")
+
     if on not in {"all", "var", "obs"}:
         raise ValueError(f"Unknown filter axis: {on}")
 
-    mdata = mdata.copy()
-    mstatus = MuDataStatus(mdata)
+    mdata = copy_mudata(mdata)
 
     adata_to_filter = get_anndata_mod(mdata, modality)
     apply_var = on in {"var", "all"}
@@ -295,22 +308,173 @@ def apply_filter(
         raise ValueError(f"Filter columns not found in {modality}: {missing_filter_columns}")
 
     filtered_adata = adata_to_filter[obs_mask, var_mask].copy()
+    _warn_if_every_decoy_removed(adata_to_filter, filtered_adata, modality)
 
-    if mstatus.__getattribute__(modality).has_decoy and var_filter_columns:
-        decoy_df = adata_to_filter.uns["decoy"]
-        if "decoy_filter" not in adata_to_filter.uns:
-            raise ValueError("No decoy filter found in the modality's uns.")
-        decoy_filter = adata_to_filter.uns["decoy_filter"]
-        missing_decoy_columns = [col for col in var_filter_columns if col not in decoy_filter.columns]
-        if missing_decoy_columns:
-            raise ValueError(f"Decoy filter columns not found: {missing_decoy_columns}")
+    return replace_modality(mdata, modality, filtered_adata)
 
-        decoy_filtered_df = decoy_df[decoy_filter[var_filter_columns].all(axis=1)].copy()
-        decoy_filter = decoy_filter.loc[decoy_filtered_df.index].copy()
 
-        filtered_adata.uns["decoy"] = decoy_filtered_df
-        filtered_adata.uns["decoy_filter"] = decoy_filter
+@log_provenance
+def filter(
+    mdata: MuData,
+    modality: str,
+    *,
+    on: Literal["var", "obs", "varm", "obsm", "layers"],
+    column: str,
+    keep: Literal["eq", "ne", "lt", "le", "gt", "ge", "contains", "not_contains"],
+    value: str | float | None,
+    key: str | None = None,
+    include_decoy: bool = True,
+) -> MuData:
+    """
+    Filters the specified modality on one condition and returns the filtered `MuData`.
 
-    get_mudata_mod_as_mutable(mdata)[modality] = filtered_adata
+    The condition is applied at once: no mask is stored, and the provenance log is the record of what
+    was filtered. Missing source values never pass, including for negated conditions.
 
-    return mdata.copy()
+    - `on="var"` / `on="varm"`: variables failing the condition are removed.
+    - `on="obs"` / `on="obsm"`: observations failing the condition are removed.
+    - `on="layers"`: `column` names a layer holding one value per cell, such as the per-run
+      `q_value` of a wide `precursor` modality (observations = runs, variables = precursors). Cells
+      failing the condition are emptied (set to NaN) in `.X` and in every layer, and variables left
+      without a passing cell are removed; observations are kept. An integer or boolean layer cannot
+      hold NaN and becomes floating-point; a layer of strings cannot hold an emptied cell and is
+      refused.
+
+    Decoy features (`.var["decoy"] == 1`) are filtered like targets: a decoy without a value fails.
+    Removing decoys before the q-values are calculated makes those q-values too small, and removing
+    every decoy leaves none to calculate them from (a warning says so). Filter on identification
+    scores first and on quantification after, or pass `include_decoy=False` to keep every decoy.
+
+    Parameters:
+        mdata: `MuData` object to filter.
+        modality: The modality within the `MuData` object to filter.
+        on: Source of the values to filter on. One of `'var'`, `'obs'`, `'varm'`, `'obsm'`, or `'layers'`.
+        column: The column in the selected table to filter on, or the layer name when `on` is `'layers'`.
+        keep: The condition a value must satisfy to be kept. Layers support the numeric comparisons only.
+        value: The value to compare against.
+        key: Key to select the table from `.varm`/`.obsm` when `on` is `'varm'`/`'obsm'`.
+        include_decoy: Whether the condition applies to decoy features. With `False`, every decoy is
+            kept, whatever its value. Observation filters (`'obs'`, `'obsm'`) remove samples from
+            targets and decoys alike and accept only `True`.
+
+    Returns:
+        `MuData` object with the modality filtered.
+    """
+    _require_key_for_matrix_source(on, key)
+    if not include_decoy and on in {"obs", "obsm"}:
+        raise ValueError(
+            "include_decoy=False applies to variable and layer filters; an observation filter removes "
+            "samples from targets and decoys alike."
+        )
+
+    mdata = copy_mudata(mdata)
+    adata = get_anndata_mod(mdata, modality)
+
+    if on == "layers":
+        filtered_adata = _filter_cells_by_layer(adata, modality, column, keep, value, include_decoy)
+    else:
+        filtered_adata = _filter_axis_by_column(adata, modality, column, keep, value, on, key, include_decoy)
+    is_condition_on_decoy_column = on == "var" and column == DECOY_COLUMN
+    if not is_condition_on_decoy_column:  # removing the decoys on purpose needs no warning
+        _warn_if_every_decoy_removed(adata, filtered_adata, modality)
+
+    return replace_modality(mdata, modality, filtered_adata)
+
+
+def _filter_axis_by_column(
+    adata: AnnData, modality: str, column: str, keep, value, on: str, key: str | None, include_decoy: bool
+) -> AnnData:
+    """Remove the variables or observations failing a condition on a `.var`/`.obs`/`.varm`/`.obsm` column."""
+    column_values = _get_filter_source_column(adata, modality, column, on, key)
+    mask = _mask_boolean_filter(values_to_mask=column_values, keep=keep, value=value)
+
+    if not _is_variable_filter(on):
+        filtered_adata = adata[mask, :].copy()
+        logger.info(
+            "Filtered %s on %s '%s' %s %s: observations %d -> %d",
+            modality, on, column, keep, value, adata.n_obs, filtered_adata.n_obs,
+        )
+        return filtered_adata
+
+    if not include_decoy:
+        mask = mask | ~_get_target_feature_mask(adata.var)
+    filtered_adata = adata[:, mask].copy()
+    logger.info(
+        "Filtered %s on %s '%s' %s %s: variables %d -> %d (decoys %d -> %d)",
+        modality, on, column, keep, value, adata.n_vars, filtered_adata.n_vars,
+        _count_decoy_features(adata), _count_decoy_features(filtered_adata),
+    )
+
+    return filtered_adata
+
+
+def _filter_cells_by_layer(
+    adata: AnnData, modality: str, column: str, keep, value, include_decoy: bool
+) -> AnnData:
+    """Empty the cells failing a condition on one layer, then remove the variables left without a passing cell."""
+    if keep in {"contains", "not_contains"}:
+        raise ValueError(f"Layer filters compare numbers; '{keep}' is not supported when on is 'layers'.")
+    if column not in adata.layers:
+        raise ValueError(f"Layer '{column}' not found in {modality}.layers")
+
+    # anndata lists `.X` among the layers under the key None; it is handled by name here.
+    layer_names = [layer_name for layer_name in adata.layers.keys() if layer_name is not None]
+
+    # The comparisons are elementwise, so the whole (observations x variables) frame is masked in one call.
+    source_values = pd.DataFrame(adata.layers[column])
+    # A copy: pandas 3 hands out a read-only view, and decoy cells may be marked as passing below.
+    is_passing_cell = _mask_boolean_filter(values_to_mask=source_values, keep=keep, value=value).to_numpy(copy=True)
+    if not include_decoy:
+        is_passing_cell[:, ~_get_target_feature_mask(adata.var)] = True
+
+    # A failing cell is an identification that is gone, so it is emptied wherever the cell has a value.
+    # A modality of identifications only keeps `.X` as None: there is no quantification to empty.
+    if adata.X is not None:
+        adata.X = _empty_failing_cells(adata.X, is_passing_cell, f"{modality}.X")
+    for layer_name in layer_names:
+        adata.layers[layer_name] = _empty_failing_cells(
+            adata.layers[layer_name], is_passing_cell, f"{modality}.layers['{layer_name}']"
+        )
+    filtered_adata = adata[:, is_passing_cell.any(axis=0)].copy()
+
+    is_emptied_cell = source_values.notna().to_numpy() & ~is_passing_cell
+    logger.info(
+        "Filtered %s on layers['%s'] %s %s: emptied %d of %d cells, variables %d -> %d (decoys %d -> %d)",
+        modality, column, keep, value,
+        int(is_emptied_cell.sum()), int(source_values.notna().to_numpy().sum()),
+        adata.n_vars, filtered_adata.n_vars, _count_decoy_features(adata), _count_decoy_features(filtered_adata),
+    )
+
+    return filtered_adata
+
+
+def _empty_failing_cells(matrix: np.ndarray, is_passing_cell: np.ndarray, location: str) -> np.ndarray:
+    """Set the failing cells of a matrix to NaN.
+
+    An integer or boolean matrix cannot hold NaN and is returned as float64. Strings have no missing
+    value that an h5mu file can store, so a matrix of strings cannot be emptied.
+    """
+    values = np.asarray(matrix)
+    if values.dtype.kind in _STRING_DTYPE_KINDS:
+        raise ValueError(
+            f"{location} (dtype {values.dtype}) cannot hold an emptied cell: strings have no missing value "
+            "that an h5mu file can store. A layer filter empties the failing cells in .X and in every layer."
+        )
+    emptied_dtype = values.dtype if np.issubdtype(values.dtype, np.floating) else np.float64
+    emptied_matrix = values.astype(emptied_dtype)
+    emptied_matrix[~is_passing_cell] = np.nan
+    return emptied_matrix
+
+
+def _count_decoy_features(adata: AnnData) -> int:
+    return int((~_get_target_feature_mask(adata.var)).sum())
+
+
+def _warn_if_every_decoy_removed(adata: AnnData, filtered_adata: AnnData, modality: str) -> None:
+    """Warn when a filter removes the last decoy, which leaves no decoy to calculate q-values from."""
+    if _count_decoy_features(adata) > 0 and _count_decoy_features(filtered_adata) == 0:
+        logger.warning(
+            "The filter removed every decoy of %s, so no q-values can be calculated from them. Filter on "
+            "identification scores before quantification, or pass include_decoy=False to keep the decoys.",
+            modality,
+        )

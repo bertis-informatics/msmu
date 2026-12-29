@@ -125,6 +125,9 @@ def _check_digest(actual, entity, event):
         )
 
 
+_READERS_RECORDED_WITH_SEARCH_RESULT = ("read_sage", "read_diann", "read_maxquant", "read_fragpipe", "read_delpi")
+
+
 def _plan(history, sources, verify, *, check_files=True):
     if history.get("schema_version") != 1 or not isinstance(history.get("events"), list):
         raise ValueError("Expected a MuData object or a decoded log from get_log()")
@@ -171,7 +174,8 @@ def _plan(history, sources, verify, *, check_files=True):
         parents = event["parents"]
         if not parents:
             if mudata_inputs or func.__name__ not in (
-                "read_sage", "read_diann", "read_maxquant", "read_fragpipe", "read_delpi", "read_h5mu"
+                "read", "read_sage", "read_diann", "read_maxquant", "read_fragpipe", "read_delpi",
+                "read_h5mu",
             ):
                 raise ValueError("Replay must start with a file reader; the original input is not stored in the log")
         elif not mudata_inputs:
@@ -242,6 +246,24 @@ def _plan(history, sources, verify, *, check_files=True):
             raise ValueError(f"Replay requires a recorded integer random_state for {func.__name__}")
         if func.__name__ == "add_filter":
             parameters.setdefault("name", None)  # Histories recorded before optional names.
+        if func.__name__ in _READERS_RECORDED_WITH_SEARCH_RESULT:
+            # Histories recorded while readers kept the raw table and before extra_columns.
+            parameters.pop("drop_search_result", None)
+            parameters.setdefault("extra_columns", None)
+        if func.__name__ == "to_protein" and "_shared_peptide" in parameters:
+            # Histories recorded while the argument was private.
+            parameters["shared_peptide"] = parameters.pop("_shared_peptide")
+        if func.__name__ in ("to_peptide", "to_protein", "to_ptm"):
+            parameters.setdefault("n_jobs", 1)  # Histories recorded before n_jobs.
+        if func.__name__ == "infer_protein":
+            parameters.setdefault("method", "parsimony")  # Histories recorded before method.
+        if func.__name__ in ("normalise", "normalize"):
+            _upgrade_removed_normalise_arguments(parameters)
+        if func.__name__ == "correct_batch_effect" and "category" in parameters:
+            # Histories recorded before 0.5 named the batch column category.
+            parameters["batch_key"] = parameters.pop("category")
+        if func.__name__ in ("filter", "add_filter") and parameters.get("column") == "PEP":
+            parameters["column"] = "pep"  # Histories recorded before 0.5 named the column PEP.
         signature = inspect.signature(func)
         unknown = parameters.keys() - signature.parameters.keys()
         missing = signature.parameters.keys() - parameters.keys()
@@ -257,6 +279,20 @@ def _plan(history, sources, verify, *, check_files=True):
     if unused:
         raise ValueError(f"Source replacements do not match recorded inputs: {sorted(unused)}")
     return plan
+
+
+def _upgrade_removed_normalise_arguments(parameters: dict) -> None:
+    """Read the grouping of a normalise history recorded before 0.5 removed its old argument names."""
+    batch_key = parameters.pop("batch_key", None)
+    fraction_key = parameters.pop("fraction_key", None)
+    fraction = parameters.pop("fraction", False)
+    if parameters.get("group_obs") is None and batch_key is not None:
+        parameters["group_obs"] = batch_key
+    if parameters.get("group_var") is None:
+        if fraction_key is not None:
+            parameters["group_var"] = fraction_key
+        elif fraction:
+            parameters["group_var"] = "filename"
 
 
 def replay(history: md.MuData | dict, *, sources: dict | None = None, verify: bool = True) -> md.MuData:

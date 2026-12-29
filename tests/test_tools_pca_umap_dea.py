@@ -1,5 +1,6 @@
 import os
 
+import pandas as pd
 import pytest
 
 os.environ.setdefault("NUMBA_DISABLE_CACHE", "1")
@@ -28,6 +29,13 @@ def test_umap_writes_outputs(simple_mdata):
     assert "X_umap" in out["psm"].obsm
     assert out["psm"].obsm["X_umap"].shape[1] == 2
     assert out["psm"].uns["X_umap"]["n_components"] == 2
+
+
+def test_umap_gives_the_same_embedding_by_default(simple_mdata):
+    first = umap(simple_mdata, modality="psm", n_neighbors=2)["psm"].obsm["X_umap"]
+    second = umap(simple_mdata, modality="psm", n_neighbors=2)["psm"].obsm["X_umap"]
+
+    pd.testing.assert_frame_equal(first, second)
 
 
 def test_dea_inputs_splits_groups(mdata):

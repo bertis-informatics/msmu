@@ -1,17 +1,18 @@
-import pandas as pd
+import shutil
+from pathlib import Path
+
 import pytest
 
 import msmu as mm
 
-from test_read_write_sage_parity import _clean_labels, _clean_scan_tokens, _write_pair
+SAGE_TMT_DIRECTORY = Path(__file__).resolve().parents[1] / "data" / "sage_tmt" / "sage"
 
 
-@pytest.mark.parametrize("drop_search_result", [False, True])
-def test_search_reader_sources_live_only_in_provenance_and_relocate(tmp_path, drop_search_result):
-    identification, quantification = _write_pair(tmp_path, _clean_scan_tokens(), _clean_labels())
-    with pd.option_context("future.infer_string", False), mm.pv.options(hashing=True):
-        original = mm.read_sage(identification, label="tmt", quantification_file=quantification,
-                                drop_search_result=drop_search_result)
+def test_search_reader_sources_live_only_in_provenance_and_relocate(tmp_path):
+    identification = Path(shutil.copy(SAGE_TMT_DIRECTORY / "results.sage.tsv", tmp_path))
+    quantification = Path(shutil.copy(SAGE_TMT_DIRECTORY / "tmt.tsv", tmp_path))
+    with mm.pv.options(hashing=True):
+        original = mm.read(identification, software="sage", quantification_file=quantification)
         original = mm.pp.log2_transform(original, modality="psm")
         digest = mm.pv.compute_hash(original)
         reader_event = mm.pv.get_log(original)["events"][0]
@@ -37,7 +38,7 @@ def test_search_reader_sources_live_only_in_provenance_and_relocate(tmp_path, dr
 
     with replacements[str(quantification)].open("ab") as stream:
         stream.write(b"\n")
-    with pytest.raises(ValueError, match="hash mismatch at read_sage"):
+    with pytest.raises(ValueError, match="hash mismatch at read"):
         mm.pv.replay(original, sources=replacements)
-    with pytest.raises(ValueError, match="hash mismatch at read_sage"):
+    with pytest.raises(ValueError, match="hash mismatch at read"):
         exec(mm.pv.to_script(original, sources=replacements), {})

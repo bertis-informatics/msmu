@@ -50,7 +50,7 @@ def _frame(spectra):
                 "Peptide Length": len(peptide),
                 "Number of Missed Cleavages": 0,
                 "Calculated Peptide Mass": 1000.0 + cursor,
-                "observed mass": 1000.5 + cursor,
+                "Observed Mass": 1000.5 + cursor,
                 "Hyperscore": 20.0 + cursor,
             }
             for channel_index, channel in enumerate(_CHANNELS, start=1):

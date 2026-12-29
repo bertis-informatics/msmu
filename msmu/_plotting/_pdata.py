@@ -2,12 +2,14 @@
 Module for preparing plotting data from MuData objects.
 """
 
-from typing import cast
+from typing import Literal, cast
 
+from anndata import AnnData
 from mudata import MuData
 import numpy as np
 import pandas as pd
 
+from .._utils._anndata import _drop_decoy_features, _get_target_feature_mask
 from .._utils._mudata import get_anndata_mod
 from .._core._blockdiag import to_dense_df
 from ..logging_utils import get_logger
@@ -16,30 +18,77 @@ from ._utils import BinInfo, get_bin_info, is_resolved_obs_groupby, obsm_embeddi
 logger = get_logger(__name__)
 
 
+FeatureClass = Literal["target", "decoy"]
+
+
 class PlotData:
     def __init__(
         self,
         mdata: MuData,
         modality: str,
         layer: str | None = None,
+        feature_class: FeatureClass = "target",
+        is_quantified: bool | None = None,
         **kwargs: str,
     ):
         """
         Prepares MuData observations, variables, and derived summaries for plotting.
 
+        The data covers the target features (`.var["decoy"] != 1`) unless `feature_class` is
+        `"decoy"`; see `for_decoys`.
+
         Parameters:
             mdata: MuData object containing observations and variables.
             modality: Modality key for accessing the appropriate AnnData object.
+            feature_class: Features to cover, `"target"` or `"decoy"`.
+            is_quantified: Whether counts come from the quantification rather than the annotation;
+                `None` decides from the covered features' values.
             **kwargs: Optional arguments including `obs_column` preference.
         """
         self.mdata = mdata
         self.modality = modality
         self.layer = layer
+        self.feature_class = feature_class
+        self.is_quantified = is_quantified
         self.kwargs = kwargs
 
-    @staticmethod
-    def _has_quantification(data: pd.DataFrame) -> bool:
-        """Return whether the matrix contains any quantified values."""
+    def has_decoy_features(self) -> bool:
+        """Return whether the modality has decoy features."""
+        return not _get_target_feature_mask(get_anndata_mod(self.mdata, self.modality).var).all()
+
+    def for_decoys(self) -> "PlotData":
+        """Return the same plot data over the decoy features.
+
+        The decoys count from the quantification exactly when the targets do, so decoys without
+        values count as absent rather than switching the plot to annotation counts.
+        """
+        return PlotData(
+            self.mdata,
+            self.modality,
+            layer=self.layer,
+            feature_class="decoy",
+            is_quantified=self._is_quantified(),
+            **self.kwargs,
+        )
+
+    def _has_matrix(self) -> bool:
+        """Return whether the modality carries a quantification matrix at all (``.X`` is not ``None``)."""
+        adata = get_anndata_mod(self.mdata, self.modality)
+        matrix = adata.X if self.layer is None else adata.layers.get(self.layer)
+        return matrix is not None or (self.layer is not None and self.layer not in adata.layers)
+
+    def _is_quantified(self) -> bool:
+        """Return whether counts come from the quantification; a modality without ``.X`` counts from the annotation."""
+        if self.is_quantified is not None:
+            return self.is_quantified
+        if not self._has_matrix():
+            return False
+        return self._has_quantification(self._get_data())
+
+    def _has_quantification(self, data: pd.DataFrame) -> bool:
+        """Return whether counts come from the quantification: the given value, or any quantified value in `data`."""
+        if self.is_quantified is not None:
+            return self.is_quantified
         return bool(np.nansum(data) != 0)
 
     @staticmethod
@@ -87,12 +136,13 @@ class PlotData:
         self,
         groupby: str,
         obs_column: str,
-    ) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    ) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame | None]:
         """Resolve common inputs for variable-oriented plot preparation."""
         groupby_type, groupby_column = self._get_groupby_column(groupby, obs_column)
         obs_df = self._get_obs(obs_column, groupby=groupby_column if groupby_type == "obs" else None)
         var_df = self._get_var(groupby=groupby_column if groupby_type == "var" else None)
-        orig_df = self._get_data()
+        # None without a quantification matrix (.X is None): the callers then count from the annotation.
+        orig_df = self._get_data() if self._has_matrix() else None
 
         return groupby_type, obs_df, var_df, orig_df
 
@@ -160,6 +210,13 @@ class PlotData:
 
         return key, groupby
 
+    def _get_feature_adata(self) -> AnnData:
+        """Return the current modality restricted to the covered features (targets or decoys)."""
+        adata = get_anndata_mod(self.mdata, self.modality)
+        if self.feature_class == "target":
+            return _drop_decoy_features(adata)
+        return adata[:, ~_get_target_feature_mask(adata.var)]
+
     def _get_data(self) -> pd.DataFrame:
         """
         Retrieves the expression/intensity DataFrame for the current modality.
@@ -167,7 +224,7 @@ class PlotData:
         Returns:
             Copy of the modality's data matrix as a DataFrame.
         """
-        adata = get_anndata_mod(self.mdata, self.modality).copy()
+        adata = self._get_feature_adata().copy()
 
         if self.layer is not None and self.layer not in adata.layers:
             raise ValueError(f"Layer '{self.layer}' not found in modality '{self.modality}'.")
@@ -184,7 +241,7 @@ class PlotData:
         Returns:
             Copy of the modality's `var` table.
         """
-        var_df = cast(pd.DataFrame, get_anndata_mod(self.mdata, self.modality).var.copy())
+        var_df = cast(pd.DataFrame, self._get_feature_adata().var.copy())
 
         if groupby and groupby in var_df.columns:
             if not isinstance(var_df[groupby].dtype, pd.CategoricalDtype):
@@ -205,7 +262,7 @@ class PlotData:
             Concatenated `var` and selected varm DataFrame.
         """
         var_df: pd.DataFrame = self._get_var()
-        varm_df: pd.DataFrame = pd.DataFrame(get_anndata_mod(self.mdata, self.modality).varm[column].copy())
+        varm_df: pd.DataFrame = pd.DataFrame(self._get_feature_adata().varm[column].copy())
 
         return pd.concat([var_df, varm_df], axis=1)
 
@@ -262,11 +319,14 @@ class PlotData:
         """
         obs_df = self._get_obs(obs_column, groupby=groupby)
         var_df = self._get_var()
-        orig_df = self._get_data()
+        # Without a quantification matrix (.X is None) the counts come from the annotation, as for an
+        # all-missing one.
+        orig_df = self._get_data() if self._has_matrix() else None
+        has_no_values = orig_df is None or np.nansum(orig_df) == 0
 
-        if (np.nansum(orig_df) == 0) or (groupby == "fraction"):
+        if has_no_values or (groupby == "fraction"):
             prep_df = var_df.copy()
-            if np.nansum(orig_df) == 0:
+            if has_no_values:
                 logger.debug("No data available for the selected modality. Counting from var.")
             if groupby == "fraction":
                 var_df["fraction"] = var_df["filename"]
@@ -323,7 +383,7 @@ class PlotData:
         """
         groupby_type, obs_df, var_df, orig_df = self._resolve_var_grouping_inputs(groupby, obs_column)
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if orig_df is None or not self._has_quantification(orig_df) or groupby_type == "var":
             categories = var_df[groupby].unique()
             prep_df = var_df[[groupby, var_column]].groupby(groupby, observed=True).value_counts().reset_index()
             prep_df[groupby] = pd.Categorical(prep_df[groupby], categories=categories)
@@ -361,7 +421,7 @@ class PlotData:
         """
         groupby_type, obs_df, var_df, orig_df = self._resolve_var_grouping_inputs(groupby, obs_column)
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if orig_df is None or not self._has_quantification(orig_df) or groupby_type == "var":
             prep_df: pd.DataFrame = var_df.loc[:, [groupby, var_column]]
         else:
             prep_df = self._get_present_var_records(
@@ -393,7 +453,7 @@ class PlotData:
         groupby_type, obs_df, var_df, orig_df = self._resolve_var_grouping_inputs(groupby, obs_column)
         groupby_categories = obs_df[groupby].unique() if groupby_type == "obs" else var_df[groupby].unique()
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if orig_df is None or not self._has_quantification(orig_df) or groupby_type == "var":
             prep_df: pd.DataFrame = var_df.loc[:, [groupby, var_column]]
         else:
             prep_df = self._get_present_var_records(
@@ -427,7 +487,7 @@ class PlotData:
         groupby_type, obs_df, var_df, orig_df = self._resolve_var_grouping_inputs(groupby, obs_column)
         group_categories = obs_df[groupby].unique() if groupby_type == "obs" else var_df[groupby].unique()
 
-        if not self._has_quantification(orig_df) or groupby_type == "var":
+        if orig_df is None or not self._has_quantification(orig_df) or groupby_type == "var":
             prep_df: pd.DataFrame = var_df.loc[:, [groupby, var_column]]
         else:
             prep_df = self._get_present_var_records(
@@ -474,11 +534,11 @@ class PlotData:
         groupby_type, groupby_column = self._get_groupby_column(groupby, obs_column)
         obs_df = self._get_obs(obs_column, groupby=groupby_column if groupby_type == "obs" else None)
         var_df = self._get_var(groupby=groupby_column if groupby_type == "var" else None)
-        orig_df = self._get_data()
 
-        if np.nansum(orig_df) == 0 or groupby_type == "var":
+        if not self._is_quantified() or groupby_type == "var":
             prep_df = var_df[groupby].value_counts().reset_index()
         else:
+            orig_df = self._get_data()
             melt_df = orig_df.notna().groupby(obs_df[groupby], observed=True).any().T
             prep_df = melt_df.sum().reset_index()
 
@@ -520,6 +580,40 @@ class PlotData:
             group_categories=obs_df[groupby].unique(),
             bin_info=bin_info,
             denominator=join_df.shape[0],
+        )
+
+    def get_finite_values(self) -> np.ndarray:
+        """Return the finite quantified values of the covered features, one per feature and observation."""
+        values = self._get_data().to_numpy(dtype=float).ravel()
+        return values[np.isfinite(values)]
+
+    @classmethod
+    def prep_class_hist(cls, values_by_class: dict[str, np.ndarray], bin_info: BinInfo) -> pd.DataFrame:
+        """
+        Calculates one histogram per feature class (target, decoy) over shared bins.
+
+        Parameters:
+            values_by_class: Values of each class, keyed by the trace name in drawing order.
+            bin_info: Precomputed bin metadata for binning.
+
+        Returns:
+            Histogram counts and frequencies per class and bin.
+        """
+        bin_counts_by_class = {
+            class_name: pd.cut(
+                pd.Series(values, dtype=float),
+                bins=bin_info["edges"],
+                labels=bin_info["labels"],
+                include_lowest=True,
+            ).value_counts(sort=False)
+            for class_name, values in values_by_class.items()
+        }
+        grouped = pd.DataFrame(bin_counts_by_class).T
+        return cls._build_binned_frame(
+            grouped,
+            group_categories=list(values_by_class),
+            bin_info=bin_info,
+            denominator=int(grouped.to_numpy().sum()),
         )
 
     def prep_intensity_bar(

@@ -4,7 +4,7 @@ from anndata import AnnData
 from mudata import MuData
 
 from msmu._statistics._de_base import DeaResult, StatTestResult
-from msmu._tools._dea import run_de
+from msmu._tools._dea import DeaInputs, run_de
 
 
 def test_run_de_expr_none_uses_all_other_groups(mdata):
@@ -47,7 +47,6 @@ def test_run_de_permutation_path(mdata):
         expr="B",
         stat_method="welch",
         n_resamples=2,
-        _force_resample=True,
     )
     assert res.p_value.shape[0] == mdata.mod["protein"].var.shape[0]
 
@@ -76,3 +75,14 @@ def test_dea_result_plot_volcano_uses_public_plotting_facade_behavior():
     assert len(fig.layout.shapes) == 3
     assert "A (1)" in [annotation.text for annotation in fig.layout.annotations]
     assert "B (1)" in [annotation.text for annotation in fig.layout.annotations]
+
+
+def test_run_de_expr_none_leaves_out_samples_without_a_group():
+    obs = pd.DataFrame({"cond": ["A", "A", "B", "B", None]}, index=[f"S{j}" for j in range(5)])
+    x = np.random.default_rng(0).normal(10, 1, (5, 3))
+    mdata = MuData({"protein": AnnData(X=x, obs=obs, var=pd.DataFrame(index=[f"P{i}" for i in range(3)]))})
+
+    inputs = DeaInputs.from_mudata(mdata, "protein", category="cond", ctrl="A", expr=None, layer=None)
+
+    assert inputs.ctrl_arr.shape[0] == 2
+    assert inputs.expr_arr.shape[0] == 2  # S2 and S3; S4 has no group

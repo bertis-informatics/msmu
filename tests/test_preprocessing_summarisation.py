@@ -37,7 +37,7 @@ def test_aggregator_peptide_quantification():
             "peptide": ["p1", "p1", "p2"],
             "proteins": ["A", "A", "B"],
             "stripped_peptide": ["p1", "p1", "p2"],
-            "PEP": [0.1, 0.2, 0.3],
+            "pep": [0.1, 0.2, 0.3],
         },
         index=["f1", "f2", "f3"],
     )
@@ -45,7 +45,6 @@ def test_aggregator_peptide_quantification():
     agg = Aggregator.peptide(
         identification_df=id_df,
         quantification_df=quant_df,
-        decoy_df=None,
         agg_method="median",
         score_method="best_pep",
         protein_col="proteins",
@@ -287,7 +286,7 @@ def test_aggregator_quantification_median_polish():
             "peptide": ["p1", "p2", "p3"],
             "protein_group": ["A", "A", "B"],
             "stripped_peptide": ["p1", "p2", "p3"],
-            "PEP": [0.1, 0.2, 0.3],
+            "pep": [0.1, 0.2, 0.3],
         },
         index=["f1", "f2", "f3"],
     )
@@ -298,7 +297,6 @@ def test_aggregator_quantification_median_polish():
     agg = Aggregator.protein(
         identification_df=id_df,
         quantification_df=quant_df,
-        decoy_df=None,
         agg_method="median_polish",
         score_method="best_pep",
         protein_col="protein_group",
@@ -367,7 +365,7 @@ def test_aggregator_quantification_directlfq():
             "peptide": ["p1", "p2", "p3"],
             "protein_group": ["A", "A", "B"],
             "stripped_peptide": ["p1", "p2", "p3"],
-            "PEP": [0.1, 0.2, 0.3],
+            "pep": [0.1, 0.2, 0.3],
         },
         index=["f1", "f2", "f3"],
     )
@@ -378,7 +376,6 @@ def test_aggregator_quantification_directlfq():
     agg = Aggregator.protein(
         identification_df=id_df,
         quantification_df=quant_df,
-        decoy_df=None,
         agg_method="directlfq",
         score_method="best_pep",
         protein_col="protein_group",
@@ -392,19 +389,11 @@ def test_aggregator_quantification_directlfq():
     np.testing.assert_allclose(quant.loc["B", ["s1", "s2"]].to_numpy(dtype=float), [5.0, 6.0], atol=1e-8)
 
 
-@pytest.mark.parametrize("rejected_method", ["median_polish", "directlfq"])
-def test_to_peptide_rejects_matrix_rollups(mdata, rejected_method):
-    from msmu._preprocessing._summarise import to_peptide
-
-    with pytest.raises(ValueError, match="to_protein"):
-        to_peptide(mdata, agg_method=rejected_method)
-
-
 def test_summarisation_prep_filters_and_ranks(simple_adata):
-    prep = SummarisationPrep(simple_adata, col_to_groupby="peptide", has_decoy=False)
+    prep = SummarisationPrep(simple_adata, col_to_groupby="peptide")
     prep.filter_dict = {"score": ("lt", 0.5)}
     prep.rank_tuple = ("total_intensity", 1)
-    _, quant, _ = prep.prep()
+    _, quant = prep.prep()
 
     assert np.isnan(quant.loc["f2", "s1"])
 
@@ -424,21 +413,396 @@ def test_peptide_and_protein_summarisation_share_tied_pep_policy():
     from anndata import AnnData
     from mudata import MuData
 
+    # Five targets and one decoy, all tied at the same PEP.
     peptides = ["AA", "BB", "CC", "DD", "EE", "FF"]
     ident = pd.DataFrame({
         "peptide": peptides,
         "stripped_peptide": peptides,
-        "proteins": [f"P{i}" for i in range(6)],
-        "PEP": [0.1] * 6,
+        "proteins": ["P0", "P1", "P2", "P3", "P4", "decoy_P5"],
+        "pep": [0.1] * 6,
+        "decoy": [0, 0, 0, 0, 0, 1],
     }, index=[f"psm_{i}" for i in range(6)])
-    psm = AnnData(
-        X=np.ones((1, 5)), obs=pd.DataFrame(index=["sample"]), var=ident.iloc[:5].copy(),
-        uns={"decoy": ident.iloc[5:].copy()},
-    )
+    psm = AnnData(X=np.ones((1, 6)), obs=pd.DataFrame(index=["sample"]), var=ident)
     mdata = mm.pp.to_peptide(MuData({"psm": psm}))
-    np.testing.assert_array_equal(mdata["peptide"].var["q_value"], [0.4] * 5)
-    np.testing.assert_array_equal(mdata["peptide"].uns["decoy"]["q_value"], [0.4])
+    np.testing.assert_array_equal(mdata["peptide"].var["decoy"], [0, 0, 0, 0, 0, 1])
+    np.testing.assert_array_equal(mdata["peptide"].var["q_value"], [0.4] * 6)
 
     mdata = mm.pp.to_protein(mm.pp.infer_protein(mdata))
-    np.testing.assert_array_equal(mdata["protein"].var["q_value"], [0.4] * 5)
-    np.testing.assert_array_equal(mdata["protein"].uns["decoy"]["q_value"], [0.4])
+    np.testing.assert_array_equal(mdata["protein"].var["decoy"], [0, 0, 0, 0, 0, 1])
+    np.testing.assert_array_equal(mdata["protein"].var["q_value"], [0.4] * 6)
+
+
+def test_to_peptide_carries_the_engine_protein_group_the_reader_wrote():
+    import msmu as mm
+    from anndata import AnnData
+    from mudata import MuData
+
+    # Two PSMs of one peptide and one of another; the engine's group is constant per peptide.
+    ident = pd.DataFrame({
+        "peptide": ["AA", "AA", "BB"],
+        "stripped_peptide": ["AA", "AA", "BB"],
+        "proteins": ["P0;P1", "P0;P1", "P2"],
+        "engine_protein_group": ["P0", "P0", "P2"],
+        "pep": [0.1, 0.2, 0.1],
+        "decoy": [0, 0, 0],
+    }, index=["psm_0", "psm_1", "psm_2"])
+    psm = AnnData(X=np.ones((1, 3)), obs=pd.DataFrame(index=["sample"]), var=ident)
+    peptide_var = mm.pp.to_peptide(MuData({"psm": psm}), calculate_q=False)["peptide"].var
+    assert peptide_var["engine_protein_group"].tolist() == ["P0", "P2"]
+
+    # An engine without inference writes no such column, and the peptide modality has none either.
+    psm = AnnData(X=np.ones((1, 3)), obs=pd.DataFrame(index=["sample"]), var=ident.drop(columns="engine_protein_group"))
+    peptide_var = mm.pp.to_peptide(MuData({"psm": psm}), calculate_q=False)["peptide"].var
+    assert "engine_protein_group" not in peptide_var.columns
+
+
+def test_to_peptide_keeps_the_sample_annotations_on_a_replaced_peptide_modality():
+    # DDA LFQ: read with the LFQ table creates the peptide modality up front, so to_peptide replaces it.
+    # The rebuilt modality must carry the SDRF columns, which calls grouping by a sample annotation read
+    # from the modality's own obs.
+    from pathlib import Path
+
+    import msmu as mm
+
+    dataset = Path(__file__).resolve().parents[1] / "data" / "sage_lfq"
+    mdata = mm.read(
+        str(dataset / "sage" / "results.sage.tsv"),
+        software="sage",
+        quantification_file=str(dataset / "sage" / "lfq.tsv"),
+    )
+    mdata = mm.pp.apply_sdrf_to_obs(mm.pp.attach_sdrf(mdata, dataset / "meta.sdrf.tsv", validate=False))
+    condition_column = "factor value[condition]"
+
+    mdata = mm.pp.to_peptide(mdata)
+
+    assert set(mdata["peptide"].obs.columns) == set(mdata.obs.columns)
+    assert mdata["peptide"].obs[condition_column].tolist() == mdata.obs[condition_column].tolist()
+    normalised = mm.pp.normalise(mdata, modality="peptide", method="median", group_obs=condition_column)
+    assert normalised["peptide"].shape == mdata["peptide"].shape
+
+
+def test_aggregator_peptide_omits_the_psm_count_on_request():
+    id_df = pd.DataFrame(
+        {"peptide": ["p1", "p1"], "proteins": ["A", "A"], "stripped_peptide": ["p1", "p1"], "pep": [0.1, 0.2]},
+        index=["f1", "f2"],
+    )
+    quant_df = pd.DataFrame({"s1": [1.0, 2.0]}, index=id_df.index)
+    aggregator = Aggregator.peptide(
+        identification_df=id_df,
+        quantification_df=quant_df,
+        agg_method="median",
+        score_method="best_pep",
+        protein_col="proteins",
+        peptide_col="peptide",
+        should_count_psm=False,
+    )
+
+    assert aggregator.aggregate_identification().columns.tolist() == ["peptide", "proteins", "stripped_peptide", "pep"]
+
+
+def test_aggregator_skips_optional_columns_but_requires_the_annotations():
+    id_df = pd.DataFrame({"peptide": ["p1", "p1"], "proteins": ["A", "A"]}, index=["f1", "f2"])
+    quant_df = pd.DataFrame({"s1": [1.0, 2.0]}, index=id_df.index)
+    aggregator = Aggregator.peptide(
+        identification_df=id_df,
+        quantification_df=quant_df,
+        agg_method="median",
+        score_method="best_pep",
+        protein_col="proteins",
+        peptide_col="peptide",
+    )
+
+    # PEP is optional and skipped; stripped_peptide is an annotation every rollup needs.
+    with pytest.raises(KeyError, match="stripped_peptide"):
+        aggregator.aggregate_identification()
+
+
+def test_to_peptide_summarises_a_wide_precursor_modality(wide_precursor_mdata):
+    import msmu as mm
+
+    mdata = mm.pp.to_peptide(wide_precursor_mdata, agg_method="median")
+    peptide = mdata["peptide"]
+
+    # The decoy precursors XXK2 and YYR2 become the decoy peptides XXK and YYR.
+    assert peptide.var_names.tolist() == ["AAK", "CCR", "DDK", "XXK", "YYR"]
+    assert peptide.var["decoy"].tolist() == [0, 0, 0, 1, 1]
+    assert peptide.obs_names.tolist() == ["run1", "run2"]
+    # AAK has two precursors in run1 (median of 10 and 20) and one in run2.
+    np.testing.assert_array_equal(
+        peptide.X, np.array([[15.0, 30.0, np.nan, 5.0, np.nan], [12.0, 34.0, 40.0, np.nan, 6.0]])
+    )
+    # A precursor is not a PSM, so no count_psm; the scores come from the PEP layer.
+    assert peptide.var.columns.tolist() == [
+        "peptide",
+        "proteins",
+        "stripped_peptide",
+        "count_precursor",
+        "count_precursor_quantified",
+        "count_run",
+        "pep",
+        "decoy",
+        "q_value",
+    ]
+    # AAK has two precursors, both quantified, identified in both runs; the fixture has no charge,
+    # so a precursor is a variable.
+    assert peptide.var["count_precursor"].tolist() == [2, 1, 1, 1, 1]
+    assert peptide.var["count_precursor_quantified"].tolist() == [2, 1, 1, 1, 1]
+    assert peptide.var["count_run"].tolist() == [2, 2, 1, 1, 1]
+    np.testing.assert_array_equal(peptide.layers["count_precursor"], [[2, 1, 0, 1, 0], [1, 1, 1, 0, 1]])
+    assert peptide.var["proteins"].tolist() == ["P1", "P2", "P3", "decoy_P8", "decoy_P9"]
+    assert "decoy" not in peptide.uns
+    assert mdata["precursor"].shape == (2, 6)
+
+
+def test_to_peptide_scores_a_wide_precursor_from_its_pep_layer(wide_precursor_mdata):
+    import msmu as mm
+
+    precursor_var_before = wide_precursor_mdata["precursor"].var.copy()
+
+    mdata = mm.pp.to_peptide(wide_precursor_mdata)
+    peptide = mdata["peptide"]
+
+    # Best PEP over runs, then over the precursors of the peptide: AAK takes 0.01 of AAK2 in run1,
+    # not 0.02 (AAK2 in run2) or 0.2 (AAK3); CCR takes 0.03 of run1, not 0.9 of run2.
+    assert peptide.var["pep"].tolist() == pytest.approx([0.01, 0.03, 0.04, 0.04, 0.6])
+    # Targets and decoys ordered by PEP: AAK 0.01, CCR 0.03, DDK and decoy XXK 0.04, decoy YYR 0.6.
+    # (decoys + 1) / targets at each PEP is 1/1, 1/2, 2/3, 3/3; a q-value is the smallest from there on.
+    assert peptide.var["q_value"].tolist() == pytest.approx([1 / 2, 1 / 2, 2 / 3, 2 / 3, 1.0])
+    # The precursor modality keeps its scores in the layers only.
+    pd.testing.assert_frame_equal(mdata["precursor"].var, precursor_var_before)
+
+
+def test_to_peptide_scores_a_wide_precursor_from_the_cells_a_layer_filter_left(wide_precursor_mdata):
+    import msmu as mm
+
+    # Emptying the cells with PEP below 0.015 removes AAK2 in run1, the best score AAK had.
+    filtered = mm.pp.filter(
+        wide_precursor_mdata, modality="precursor", on="layers", column="pep", keep="gt", value=0.015
+    )
+
+    peptide = mm.pp.to_peptide(filtered)["peptide"]
+
+    assert peptide.var["pep"].tolist() == pytest.approx([0.02, 0.03, 0.04, 0.04, 0.6])
+
+
+def test_to_peptide_summarises_only_quantification_without_a_pep_layer(wide_precursor_mdata):
+    import msmu as mm
+
+    del wide_precursor_mdata["precursor"].layers["pep"]
+
+    peptide = mm.pp.to_peptide(wide_precursor_mdata, agg_method="median")["peptide"]
+
+    np.testing.assert_array_equal(
+        peptide.X, np.array([[15.0, 30.0, np.nan, 5.0, np.nan], [12.0, 34.0, 40.0, np.nan, 6.0]])
+    )
+    # The decoys are still carried up, with nothing to compare their PEP against.
+    assert peptide.var.columns.tolist() == [
+        "peptide",
+        "proteins",
+        "stripped_peptide",
+        "count_precursor",
+        "count_precursor_quantified",
+        "count_run",
+        "decoy",
+    ]
+    assert peptide.var["decoy"].tolist() == [0, 0, 0, 1, 1]
+
+
+def test_to_peptide_carries_the_pep_of_a_wide_precursor_without_decoys(wide_precursor_mdata, caplog):
+    import msmu as mm
+    from mudata import MuData
+
+    precursor = wide_precursor_mdata["precursor"]
+    targets_only = MuData({"precursor": precursor[:, precursor.var["decoy"] == 0].copy()})
+
+    with caplog.at_level("WARNING", logger="msmu"):
+        peptide = mm.pp.to_peptide(targets_only)["peptide"]
+
+    assert peptide.var.columns.tolist() == [
+        "peptide",
+        "proteins",
+        "stripped_peptide",
+        "count_precursor",
+        "count_precursor_quantified",
+        "count_run",
+        "pep",
+        "decoy",
+    ]
+    assert peptide.var["pep"].tolist() == pytest.approx([0.01, 0.03, 0.04])
+    assert "Decoy data not found. Skipping q-value calculation." in caplog.text
+
+
+def test_rollups_name_the_former_decoy_table_when_they_skip_q_values(wide_precursor_mdata, caplog):
+    # A file saved by an earlier msmu keeps its decoys in .uns["decoy"] and has no decoy rows.
+    import msmu as mm
+    from mudata import MuData
+
+    precursor = wide_precursor_mdata["precursor"]
+    is_decoy = (precursor.var["decoy"] == 1).to_numpy()
+    saved_earlier = precursor[:, ~is_decoy].copy()
+    saved_earlier.uns["decoy"] = precursor.var.loc[is_decoy].copy()
+
+    with caplog.at_level("WARNING", logger="msmu"):
+        mdata = mm.pp.to_peptide(MuData({"precursor": saved_earlier}))
+    assert "Decoys of 'precursor' are in .uns['decoy']" in caplog.text
+    assert "q_value" not in mdata["peptide"].var.columns
+
+    caplog.clear()
+    mdata["peptide"].uns["decoy"] = pd.DataFrame()
+    with caplog.at_level("WARNING", logger="msmu"):
+        mm.pp.to_protein(mm.pp.infer_protein(mdata))
+    assert "Decoys of 'peptide' are in .uns['decoy']" in caplog.text
+
+
+def test_to_protein_scores_proteins_from_a_wide_precursor(wide_precursor_mdata):
+    import msmu as mm
+
+    mdata = mm.pp.to_peptide(wide_precursor_mdata)
+    mdata = mm.pp.infer_protein(mdata)
+    protein = mm.pp.to_protein(mdata)["protein"]
+
+    assert protein.var_names.tolist() == ["P1", "P2", "P3", "decoy_P8", "decoy_P9"]
+    assert protein.var["decoy"].tolist() == [0, 0, 0, 1, 1]
+    assert protein.var["pep"].tolist() == pytest.approx([0.01, 0.03, 0.04, 0.04, 0.6])
+    assert protein.var["q_value"].tolist() == pytest.approx([1 / 2, 1 / 2, 2 / 3, 2 / 3, 1.0])
+    assert "count_psm" not in protein.var.columns
+
+
+def test_to_peptide_rejects_psm_and_precursor_together(wide_precursor_mdata):
+    import msmu as mm
+    from mudata import MuData
+
+    precursor = wide_precursor_mdata["precursor"]
+    psm = precursor.copy()
+    psm.var_names = [f"run1.{precursor_name}" for precursor_name in psm.var_names]
+    both = MuData({"psm": psm, "precursor": precursor.copy()})
+    with pytest.raises(ValueError, match="both 'psm' and 'precursor'"):
+        mm.pp.to_peptide(both)
+
+
+def test_to_peptide_names_the_modalities_it_can_summarise(wide_precursor_mdata):
+    import msmu as mm
+    from mudata import MuData
+
+    without_source = MuData({"protein": wide_precursor_mdata["precursor"].copy()})
+    with pytest.raises(KeyError, match="needs a 'psm' or a 'precursor' modality"):
+        mm.pp.to_peptide(without_source)
+
+
+def test_rollups_run_without_pep_and_count_columns():
+    import msmu as mm
+    from anndata import AnnData
+    from mudata import MuData
+
+    # Three target peptides from four PSMs, and one decoy PSM.
+    peptides = ["AA", "AA", "BB", "CC", "DD"]
+    identifications = pd.DataFrame(
+        {
+            "peptide": peptides,
+            "stripped_peptide": peptides,
+            "proteins": ["P1", "P1", "P2", "P3", "decoy_P9"],
+            "decoy": [0, 0, 0, 0, 1],
+        },
+        index=[f"psm_{position}" for position in range(5)],
+    )
+    psm = AnnData(X=np.array([[1.0, 3.0, 5.0, 7.0, 9.0]]), obs=pd.DataFrame(index=["sample"]), var=identifications)
+
+    mdata = mm.pp.to_peptide(MuData({"psm": psm}))
+    peptide = mdata["peptide"]
+    assert peptide.var.columns.tolist() == [
+        "peptide",
+        "proteins",
+        "stripped_peptide",
+        "count_psm",
+        "count_psm_quantified",
+        "decoy",
+    ]
+    assert peptide.var["count_psm"].tolist() == [2, 1, 1, 1]
+    np.testing.assert_array_equal(peptide.X, [[2.0, 5.0, 7.0, 9.0]])
+
+    peptide.var = peptide.var.drop(columns=["count_psm", "count_psm_quantified"])
+    mdata = mm.pp.to_protein(mm.pp.infer_protein(mdata))
+    protein = mdata["protein"]
+    assert protein.var_names.tolist() == ["P1", "P2", "P3", "decoy_P9"]
+    # The PSMs name no run, so the runs of a protein are not counted.
+    assert protein.var.columns.tolist() == [
+        "count_stripped_peptide",
+        "count_peptide_quantified",
+        "residual",
+        "decoy",
+        "peptide_type",
+    ]
+    assert protein.var["residual"].tolist() == [0.0, 0.0, 0.0, 0.0]
+    assert protein.var["decoy"].tolist() == [0, 0, 0, 1]
+    np.testing.assert_array_equal(protein.X, [[2.0, 5.0, 7.0, 9.0]])
+
+
+def test_to_protein_drops_shared_peptides_without_the_deprecated_filter_functions():
+    import warnings
+
+    import msmu as mm
+    from anndata import AnnData
+    from mudata import MuData
+
+    peptides = ["AA", "BB", "CC"]
+    identifications = pd.DataFrame(
+        {"peptide": peptides, "stripped_peptide": peptides, "proteins": ["P1", "P2", "P1;P2"]},
+        index=[f"psm_{position}" for position in range(3)],
+    )
+    psm = AnnData(X=np.array([[1.0, 3.0, 5.0]]), obs=pd.DataFrame(index=["sample"]), var=identifications)
+    mdata = mm.pp.infer_protein(mm.pp.to_peptide(MuData({"psm": psm})))
+    assert mdata["peptide"].var["peptide_type"].tolist() == ["unique", "unique", "shared"]
+
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        mdata = mm.pp.to_protein(mdata)
+
+    assert not [warning for warning in recorded if "use msmu.pp.filter instead" in str(warning.message)]
+    assert mdata["protein"].var_names.tolist() == ["P1", "P2"]
+    np.testing.assert_array_equal(mdata["protein"].X, [[1.0, 3.0]])
+    # The shared peptide is left out of the rollup only; the peptide modality keeps it and gets no mask.
+    assert mdata["peptide"].n_vars == 3
+    assert "filter" not in mdata["peptide"].varm
+
+
+def _inferred_peptides_with_a_shared_one():
+    import msmu as mm
+    from anndata import AnnData
+    from mudata import MuData
+
+    peptides = ["AA", "BB", "CC"]
+    identifications = pd.DataFrame(
+        {"peptide": peptides, "stripped_peptide": peptides, "proteins": ["P1", "P2", "P1;P2"]},
+        index=[f"psm_{position}" for position in range(3)],
+    )
+    psm = AnnData(X=np.array([[1.0, 3.0, 5.0]]), obs=pd.DataFrame(index=["sample"]), var=identifications)
+    return mm.pp.infer_protein(mm.pp.to_peptide(MuData({"psm": psm})))
+
+
+def test_to_protein_keeps_the_shared_peptides_as_rows_of_their_own():
+    import msmu as mm
+
+    mdata = mm.pp.to_protein(_inferred_peptides_with_a_shared_one(), shared_peptide="keep")
+
+    protein = mdata["protein"]
+    assert protein.var_names.tolist() == ["P1", "P1;P2", "P2"]
+    assert protein.var["peptide_type"].tolist() == ["unique", "shared", "unique"]
+    np.testing.assert_array_equal(protein.X, [[1.0, 5.0, 3.0]])
+    # The unique rows are the default result, reachable from a kept one with the ordinary filter.
+    unique_only = mm.pp.filter(mdata, modality="protein", on="var", column="peptide_type", keep="eq", value="unique")
+    assert unique_only["protein"].var_names.tolist() == ["P1", "P2"]
+
+
+def test_to_protein_carries_peptide_type_when_it_discards_the_shared_peptides():
+    import msmu as mm
+
+    protein = mm.pp.to_protein(_inferred_peptides_with_a_shared_one())["protein"]
+
+    assert protein.var["peptide_type"].tolist() == ["unique", "unique"]
+
+
+def test_to_protein_refuses_an_unknown_shared_peptide_policy():
+    import msmu as mm
+
+    with pytest.raises(ValueError, match="shared_peptide should be 'discard' or 'keep'"):
+        mm.pp.to_protein(_inferred_peptides_with_a_shared_one(), shared_peptide="razor")

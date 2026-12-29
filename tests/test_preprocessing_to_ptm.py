@@ -133,11 +133,11 @@ def test_pooling_reports_a_doubly_modified_peptidoform_under_both_of_its_sites()
     assert sorted(result["phospho_site"].var_names) == ["P1|S5", "P1|S8"]
 
 
-def test_median_polish_is_the_default_rollup():
-    """It models a per-peptidoform effect, so a site's value does not move when the set of
-    peptidoforms supporting it changes between samples. For a single-peptidoform site it is
-    identical to median, which is the majority case -- so the default costs nothing there."""
-    assert inspect.signature(mm.pp.to_ptm).parameters["agg_method"].default == "median_polish"
+def test_the_default_rollup_is_chosen_from_the_data():
+    """The default models a per-peptidoform effect, so a site's value does not move when the set of
+    peptidoforms supporting it changes between samples: `robust`, label-free or TMT (see
+    `test_preprocessing_default_rollup`)."""
+    assert inspect.signature(mm.pp.to_ptm).parameters["agg_method"].default is None
 
 
 # Two peptidoforms of the same site P1|S5: the tryptic form and its missed-cleavage form.
@@ -470,3 +470,28 @@ def test_pooling_reports_one_site_per_feature():
 def test_an_unknown_multisite_is_rejected():
     with pytest.raises(ValueError, match="multisite"):
         mm.pp.to_ptm(_single_and_double_phospho_mdata(), modi_name="phospho", modification=PHOSPHO, multisite="split")
+
+
+def test_sites_are_built_from_peptides_without_a_psm_count():
+    """A peptide modality without a `count_psm` column still gives sites."""
+    mdata = _make_peptide_mdata([{"peptide": f"SPGS{PHOSPHO}PVLR", "stripped_peptide": "SPGSPVLR", "proteins": "P1"}])
+
+    result = mm.pp.to_ptm(mdata, modi_name="phospho", modification=PHOSPHO)
+
+    assert list(result["phospho_site"].var_names) == ["P1|S8"]
+    assert "count_psm" not in _site_var(result).columns
+    assert _site_var(result)["count_peptide"].tolist() == [1]
+
+
+def test_a_site_is_a_contaminant_when_it_names_a_contaminant_accession():
+    mdata = _make_peptide_mdata(
+        [
+            {"peptide": f"SPGS{PHOSPHO}PVLR", "stripped_peptide": "SPGSPVLR", "proteins": "P1;Cont_P3", "contaminant": 1},
+            {"peptide": f"ACMPSGS{PHOSPHO}YTK", "stripped_peptide": "ACMPSGSYTK", "proteins": "P4", "contaminant": 0},
+        ]
+    )
+    mdata.uns["protein_info"].loc["Cont_P3"] = mdata.uns["protein_info"].loc["P3"]
+
+    sites = _site_var(mm.pp.to_ptm(mdata, modi_name="phospho", modification=PHOSPHO))
+
+    assert sites["contaminant"].to_dict() == {"Cont_P3|S8;P1|S8": 1, "P4|S9": 0}

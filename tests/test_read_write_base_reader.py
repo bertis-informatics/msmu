@@ -15,7 +15,6 @@ class DummyReader(SearchResultReader):
         *,
         ident_quant_merged: bool = False,
         quant_level: str | None = None,
-        has_decoy: bool = True,
     ):
         super().__init__()
         self._identification_df = identification_df
@@ -30,7 +29,6 @@ class DummyReader(SearchResultReader):
             "PeptideLength": "peptide_length",
             "Decoy": "decoy",
         }
-        self._cols_to_stringify = ["ScanNum"]
         self.used_feature_cols = self.used_feature_cols + ["decoy"]
         self.search_settings = SearchResultSettings(
             search_engine="dummy",
@@ -44,7 +42,6 @@ class DummyReader(SearchResultReader):
             quantification_df=quant_df,
             quantification_level=quant_level,
             ident_quant_merged=ident_quant_merged,
-            has_decoy=has_decoy,
         )
 
     def _import_search_results(self) -> dict:
@@ -86,29 +83,40 @@ def identification_df() -> pd.DataFrame:
     )
 
 
-def test_stringify_cols_casts_to_str(identification_df: pd.DataFrame):
-    reader = DummyReader(identification_df)
-    out = reader._stringify_cols(identification_df)
-    # pandas >=3.0 stores the result under the dedicated string dtype rather than
-    # object; the contract is that every value is a Python str (h5mu-serializable).
-    assert out["ScanNum"].map(type).eq(str).all()
-
-
-def test_make_mudata_input_feature_only(identification_df: pd.DataFrame):
-    reader = DummyReader(identification_df, quant_df=None, quant_level=None, has_decoy=True)
+def test_make_mudata_input_keeps_decoys_next_to_the_targets(identification_df: pd.DataFrame):
+    reader = DummyReader(identification_df, quant_df=None, quant_level=None)
     mudata_input = reader._make_mudata_input()
-    assert mudata_input.norm_identification_df.index.tolist() == ["file1.raw.1"]
-    assert mudata_input.decoy_df is not None
+    identifications = mudata_input.norm_identification_df
+    assert identifications.index.tolist() == ["file1.raw.1", "file2.raw.2"]
+    assert identifications["decoy"].tolist() == [0, 1]
+    # Only the decoy row takes the decoy prefix; the row name stays as the engine gives it.
+    assert identifications["proteins"].tolist() == ["P1", "decoy_P2"]
     assert mudata_input.norm_quant_df is None
 
 
 def test_build_mudata_feature_only(identification_df: pd.DataFrame):
-    reader = DummyReader(identification_df, quant_df=None, quant_level=None, has_decoy=True)
+    reader = DummyReader(identification_df, quant_df=None, quant_level=None)
     mudata_input = reader._make_mudata_input()
     mdata = reader._build_mudata(mudata_input)
     assert "psm" in mdata.mod
-    assert mdata.mod["psm"].var.index.tolist() == ["file1.raw.1"]
-    assert "decoy" in mdata.mod["psm"].uns
+    assert mdata.mod["psm"].var.index.tolist() == ["file1.raw.1", "file2.raw.2"]
+    assert "search_result" not in mdata.mod["psm"].varm
+    assert "decoy" not in mdata.mod["psm"].uns
+
+
+@pytest.mark.parametrize(
+    "engine_decoy_flags", [[False, True, False], [0.0, 1.0, None]], ids=["boolean", "float_with_missing"]
+)
+def test_reader_stores_the_decoy_flag_as_integers_and_a_missing_flag_as_a_target(
+    identification_df: pd.DataFrame, engine_decoy_flags
+):
+    three_rows = pd.concat([identification_df, identification_df.iloc[[0]].assign(ScanNum=3)], ignore_index=True)
+    three_rows["Decoy"] = pd.Series(engine_decoy_flags, dtype=object)
+
+    identifications = DummyReader(three_rows)._make_mudata_input().norm_identification_df
+
+    assert identifications["decoy"].tolist() == [0, 1, 0]
+    assert pd.api.types.is_integer_dtype(identifications["decoy"])
 
 
 def test_build_mudata_with_quantification(identification_df: pd.DataFrame):
@@ -123,9 +131,38 @@ def test_build_mudata_with_quantification(identification_df: pd.DataFrame):
         identification_df,
         quant_df=quant_df,
         quant_level="psm",
-        has_decoy=True,
     )
     mudata_input = reader._make_mudata_input()
     mdata = reader._build_mudata(mudata_input)
-    assert mdata.mod["psm"].X.shape == (2, 1)
+    assert mdata.mod["psm"].X.shape == (2, 2)
     assert np.isnan(mdata.mod["psm"].X[1, 0])
+    # The decoy PSM keeps its quantification.
+    np.testing.assert_array_equal(mdata.mod["psm"].X[:, 1], [2.0, 3.0])
+
+
+@pytest.mark.parametrize("quant_order", [[0, 1], [1, 0]], ids=["same_order", "reordered"])
+def test_build_mudata_aligns_a_sparse_quantity_whatever_its_feature_order(
+    identification_df: pd.DataFrame, quant_order: list[int]
+):
+    # The curated reader builds the sparse quantity in the identification's order, so the reader takes
+    # it as it is; a quantity in another order is still aligned by name.
+    import scipy.sparse as sp
+
+    from msmu._core._blockdiag import SparseQuantFrame
+    from msmu._read_write._base_reader import MuDataInput
+
+    reader = DummyReader(identification_df, quant_df=None, quant_level="psm")
+    identifications = reader._make_mudata_input().norm_identification_df
+    features = identifications.index.tolist()  # ["file1.raw.1", "file2.raw.2"]
+    values = np.array([[1.0, 0.0], [0.0, 3.0]])  # (features x samples) in identification order
+    quantity = SparseQuantFrame(
+        matrix=sp.csr_matrix(values[quant_order]),
+        index=pd.Index([features[i] for i in quant_order]),
+        columns=pd.Index(["s1", "s2"]),
+    )
+
+    psm = reader._build_mudata(MuDataInput(norm_identification_df=identifications, norm_quant_df=quantity))["psm"]
+
+    assert psm.var_names.tolist() == features
+    assert psm.obs_names.tolist() == ["s1", "s2"]
+    np.testing.assert_array_equal(psm.X.toarray(), values.T)

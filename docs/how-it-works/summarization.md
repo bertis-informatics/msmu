@@ -11,139 +11,102 @@ The summarization process generally involves:
 1. **Feature selection**  
    Selecting features to include in the aggregation based on criteria such as peptide type (unique/shared), precursor isolation purity, or abundance.
 2. **Intensity aggregation**  
-   Aggregation of quantification values with either a column-wise reduction (`median`, `mean`, `sum`) or, at the protein level, a matrix rollup that models per-peptide response factors (`median_polish`, `directlfq`). See [Aggregation methods](#aggregation_methods) below.
+   Aggregation of quantification values; see [Aggregation methods](#aggregation_methods).
 3. **Computing identification confidence scores (PEP, q-value) at the new level when possible.**  
    Calculating PEP and q-values for the aggregated features using appropriate methods.
 
 ## Aggregation methods
 
-The `agg_method` argument selects how quantification values are combined. Two families are available.
+`agg_method` selects how quantification values are combined.
 
-**Column-wise reductions** — `median` (default), `mean`, and `sum` collapse each sample's features independently. They make no assumption about the relationship between features and are available at every level ([`to_peptide`](../reference/pp/to_peptide.md), [`to_protein`](../reference/pp/to_protein.md), [`to_ptm`](../reference/pp/to_ptm.md)).
+**Column-wise reductions** — `median`, `mean` and `sum` combine each sample's features independently. A group with no observed value in a sample is `NaN`, `sum` included.
 
-**Matrix rollups** — `median_polish` and `directlfq` treat the feature-by-sample block of a protein group as a whole matrix and estimate a per-sample protein profile while accounting for the fact that different peptides ionize with different efficiencies (per-peptide "response factors"):
+**Matrix rollups** — `median_polish`, `directlfq` and `robust` fit the feature-by-sample block of a group as a whole, with a response factor per feature, so a value does not jump when a different set of features is observed in a sample. They need log2 values ([`log2_transform`](../reference/pp/log2_transform.md) first).
 
-- `median_polish` fits Tukey's additive model `value = overall + peptide_effect + sample_effect + residual` by iteratively sweeping out row and column medians; the per-sample estimate is `overall + sample_effect`. This follows R's `stats::medpolish`, the protein summarization used by MSstats ([Choi et al. (2014)](#ref-choi-2014)), except in how peptides missing from some samples are treated; see [Missing values in median polish](#missing_values_in_median_polish) below.
-- `directlfq` applies the DirectLFQ rollup ([Ammar et al. (2023)](#ref-ammar-2023)): it aligns each peptide's intensity trace onto a common within-group scale and takes the per-sample median of the aligned traces. DirectLFQ is MaxLFQ-inspired but a *distinct* algorithm from the classical MaxLFQ pairwise-ratio least-squares, so the two are correlated, not identical.
+- `median_polish`: Tukey's median polish, as R's `stats::medpolish` used by MSstats ([Choi et al. (2014)](#ref-choi-2014)).
+- `directlfq`: the DirectLFQ rollup ([Ammar et al. (2023)](#ref-ammar-2023)).
+- `robust`: the robust summarization of [Sticker et al. (2020)](#ref-sticker-2020), a Huber M-estimation of the same additive model, the same method as `MsCoreUtils::robustSummary`. A protein's level is the mean of its peptides' levels, so one weak peptide lowers it: read the values of different proteins against each other as a rough rank only.
 
-Because they model per-peptide response factors — meaningful when combining *distinct* peptides into a protein, but not when combining replicate PSMs of the *same* peptide — the matrix rollups are offered only at the peptide-to-protein step ([`to_protein`](../reference/pp/to_protein.md) and [`to_ptm`](../reference/pp/to_ptm.md)). [`to_peptide`](../reference/pp/to_peptide.md) accepts only the column-wise reductions.
+### The default
 
-**Important:** `median_polish` and `directlfq` are additive / log-space methods and must be applied to log2-transformed data. Call [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) before summarizing with them.
+Left out, `agg_method` is chosen from the data, and the choice is logged:
 
-### Missing values in median polish
+| Data | Rollup used |
+|---|---|
+| Log2 values of two or more samples, label-free or TMT | `robust` |
+| Values that look like linear intensities, or a single sample | `median` |
 
-In each column sweep, every peptide casts a vote on how far a sample sits from its own level. A peptide quantified in a single sample has nothing to compare against: its residual is exactly zero, which R's `medpolish` counts as a vote for "no difference". Where such peptides are the majority -- half of all peptides in a 1 vs 1 label-free run without match-between-runs -- both samples collapse onto the overall level and the protein reports a log2 fold change of exactly 0. `msmu` therefore applies three rules:
+`robust` is the default because peptides seen in one condition only (a bait, a protein switched on in one group) cannot outvote the peptides that link the conditions:
 
-1. **A peptide quantified in one sample sets the protein level but does not vote on between-sample differences.**
-2. **A sample that shares no peptide with the others is `NaN`.** No difference can be estimated, and a value there would read as "unchanged".
-3. **When the samples split into groups that share no peptide, only the largest group is kept.** Differences inside a group are real; differences between groups are undefined. Groups tied for largest are all `NaN` -- the case of a 1 vs 1 run whose samples share no peptide.
+| | SEN1 | SEN2 | SEN3 | TET1 | TET2 |
+|---|---|---|---|---|---|
+| pep1 | 15 | 15 | 15 | 24 | 24 |
+| pep2 | -- | -- | -- | 24 | 24 |
+| pep3 | -- | -- | -- | 22 | 22 |
 
-| | WT | KO |
-|---|---|---|
-| pep1 | 22 | 20 |
-| pep2 | 23 | -- |
-| pep3 | 24 | -- |
-| pep4 | -- | 19 |
-| pep5 | -- | 21 |
+`median_polish` gives a fold change of 0; `robust` and `directlfq` give TET − SEN = 9, the difference pep1 shows.
 
-`medpolish` gives WT = KO = 21: pep2-pep5 outvote pep1. `msmu` gives WT 23, KO 21: the difference is pep1's, and pep2-pep5 inform only the level. Without pep1 both samples would be `NaN`.
+### When a value is `NaN`
 
-Any two non-`NaN` values of a protein are therefore on one scale, and their differences are those of `medpolish` on the peptides quantified in more than one sample -- in a 1 vs 1 run, the median log2 ratio of the shared peptides, as in MaxLFQ. A block in which every peptide is quantified in at least two samples gives exactly the `medpolish` result. The level of a protein follows Tukey's convention (the median peptide effect is zero), so it is the level of the protein's typical peptide: it compares a protein across samples, not proteins within a sample -- that needs a level corrected for protein size, which this rollup does not provide. As in MaxLFQ and DirectLFQ, a difference carried by a single shared peptide is kept (noisy, but estimable), and a peptide's absence from a sample is not used as information.
+`median_polish` and `robust` compare samples through the peptides they share. A sample no peptide links to the others is `NaN`, and when the samples split into groups that share no peptide only the largest group is kept, so any two values of a protein can be compared. In `median_polish` a peptide quantified in one sample sets the level but not the differences, where R's `medpolish` counts it as "no change". `directlfq` reports every sample, as DirectLFQ does.
 
-## Identification q-values and tied PEPs
+## Evidence counts
 
-With `calculate_q=True` and decoy information available, [`to_peptide()`](../reference/pp/to_peptide.md) and
-[`to_protein()`](../reference/pp/to_protein.md) use the same target–decoy calculation. Exactly equal PEP values
-form one group; distinct PEP values are never rounded together. Groups are
-ordered by increasing PEP, and cumulative target (`T`) and decoy (`D`) counts
-are evaluated only after including an entire group:
+The rollups count the evidence behind each feature in `.var`:
 
-`FDR = min(1, (D + 1) / T)`
+| Level | Column | Counts |
+| --- | --- | --- |
+| peptide | `count_psm` | PSMs (DDA, TMT) |
+| peptide | `count_precursor` | precursors (charge states) |
+| peptide | `count_run` | runs identifying the peptide |
+| peptide | `count_psm_quantified`, `count_precursor_quantified` | PSMs (DDA, TMT) or precursors (DIA) used for the quantification |
+| protein | `count_psm` | sum of the peptides' `count_psm` |
+| protein | `count_stripped_peptide` | distinct peptide sequences |
+| protein | `count_peptide_quantified` | peptides used for the quantification |
+| protein | `count_run` | runs identifying any of the protein's peptides |
+| protein | `residual` | median absolute residual of the peptides around the protein profile (log2); 0 for a single peptide |
 
-The q-value is the reverse cumulative minimum of these group FDRs. Every target
-and decoy in a group receives the same q-value, regardless of input row order.
-For example, five targets and one decoy with the same PEP all receive
-`q = (1 + 1) / 5 = 0.4`, wherever the decoy appears in the input. Boundaries
-with no cumulative targets retain undefined (`NaN`) q-values. Missing PEPs
-form a final group, preserving the previous `NaN`-last ordering.
+The quantification counts are also layers of the shape of `.X` (`count_psm` or `count_precursor`, and `count_peptide`): `protein.layers["count_peptide"] == 1` marks a value resting on one peptide.
 
-This replaces the previous row-wise treatment of ties. For the same inputs at
-one calculation step, q-values can stay the same or increase, so fewer features
-may pass a given cutoff. Untied inputs keep their previous q-values. Changes to
-earlier filtering can also change the inputs and results of later steps.
+## Identification q-values
 
-Existing provenance histories retain their original expected hashes and may
-fail strict replay with this policy. Rerun the original workflow from its source
-files with hashing enabled to record a new baseline; keep the old history for
-comparison. Do not overwrite its expected hashes to make verification pass.
+With `calculate_q=True` and decoys in `.var`, [`to_peptide()`](../reference/pp/to_peptide.md) and [`to_protein()`](../reference/pp/to_protein.md) take each feature's best PEP and calculate target–decoy q-values: `FDR = min(1, (D + 1) / T)`, cumulated over increasing PEP, then the reverse cumulative minimum. Features with exactly equal PEP get the same q-value.
 
 ## Summarize PSMs to peptides
 
-[`to_peptide()`](../reference/pp/to_peptide.md) function takes:
+[`to_peptide()`](../reference/pp/to_peptide.md) aggregates the `psm` modality by `peptide` (modified peptide) into a `peptide` modality.
 
-- `MuData` containing `psm` level modality
+A matrix rollup works on features built inside the call: label-free PSMs are combined per peptide and charge into precursors; TMT PSMs are each a feature, rolled up within their plex, so align the plexes afterwards (e.g. with [`correct_batch_effect()`](../reference/pp/correct_batch_effect.md)). For DDA label-free data the quantity usually comes per peptide from a separate quantifier, so there is nothing to roll up here.
 
-and returns
-
-- `MuData` with `peptide` level modality
-
-This step aggregates PSMs and their quantification values by `peptide` (non-redundant modified peptide).
-Peptide-level PEP is calculated with `best_pep` method by default and peptide-level q-values are computed using a conservative approach when decoy information is available.
-
-For quantification aggregation, the default method is `median`, and an optional `top_n` argument can be used to restrict aggregation using top N (e.g., top 3) features within each peptide. Feature ranking is based on `median_intensity` unless specified otherwise. Only the column-wise reductions (`median`, `mean`, `sum`) are available at the peptide level; the matrix rollups belong to the protein step (see [Aggregation methods](#aggregation_methods)).
-
-In TMT studies, PSMs with low precursor isolation purity may be excluded prior to quantification aggregation to remove spectra with low quantitative accuracy. Precursor isolation purity should be computed with [`mm.tl.compute_precursor_isolation_purity()`](../reference/tl/compute_precursor_isolation_purity.md) before calling [`to_peptide()`](../reference/pp/to_peptide.md). A `purity_threshold` (commonly `0.7`) can be applied during aggregation.
-
-Note that filtering by `top_n` or `purity_threshold` affects quantification aggregation only and does not modify identification feature aggregation.
+In TMT studies, `purity_threshold` (commonly `0.7`) leaves PSMs of low precursor isolation purity out of the quantification; compute it first with [`compute_precursor_isolation_purity()`](../reference/tl/compute_precursor_isolation_purity.md). `top_n` keeps the top-ranked features per peptide. Both affect the quantification only, not the identification columns.
 
 ```python
 mdata = mm.pp.to_peptide(
     mdata,
-    agg_method="median",            # default
-    purity_threshold=0.7,           # for tmt data
-    top_n=None,                     # default
+    agg_method=None,                 # default: chosen from the data
+    purity_threshold=0.7,            # for TMT data
+    top_n=None,                      # default
     rank_method="median_intensity",  # default
-    layer=None,                     # default; read from .X, or name a layer to summarize instead
-    calculate_q=True,               # default; set False to skip peptide-level PEP/q-value
+    calculate_q=True,                # default
     )
 ```
 
 ## Summarize peptides to proteins
 
-[`to_protein()`](../reference/pp/to_protein.md) function takes:
+[`to_protein()`](../reference/pp/to_protein.md) needs `protein_group` and `peptide_type` from [`infer_protein()`](../reference/pp/infer_protein.md) (see [Protein inference](inference.md)).
 
-- `MuData` containing `peptide` modality with inferred `protein_group` and `peptide_type`
+By default (`shared_peptide="discard"`) only unique peptides are rolled up. `shared_peptide="keep"` also rolls up the shared peptides, as rows named by their group string (`A,B;C`); the protein `.var` carries `peptide_type`, so filter on it to return to the unique rows before [`adjust_ptm_by_protein`](../reference/pp/adjust_ptm_by_protein.md).
 
-  and returns:
-
-- `MuData` with `protein` level modality
-
-Protein-level summarization requires the `protein_group` and `peptide_type` columns, which are generated by [`mm.pp.infer_protein()`](../reference/pp/infer_protein.md) from peptide-level data.
-Details are provided in the [Protein inference](inference.md) section. Briefly:
-
-- `protein_group` contains the inferred proteins for each peptide.
-- `peptide_type` indicates whether a peptide is "unique" or "shared".
-
-Only "unique" peptides are used for protein group intensity aggregation; "shared" peptides are excluded.
-
-As in peptide-level aggregation, protein group level `PEP` and `q-value` are computed when possible.
-
-By default every unique peptide of a protein group contributes to quantification. Set `top_n` (e.g., `top_n=3`, ranked by `median_intensity`) to restrict the rollup to the top-ranked peptides; note that the ranking skips missing values, so it favors peptides observed in few samples.
-
-Beyond the column-wise reductions, [`to_protein`](../reference/pp/to_protein.md) also accepts the matrix rollups `median_polish` and `directlfq`, which estimate a per-sample protein profile from the whole peptide-by-sample block while accounting for per-peptide response factors (see [Aggregation methods](#aggregation_methods)). Both require log2-transformed input, so run [`mm.pp.log2_transform()`](../reference/pp/log2_transform.md) first. Leave `top_n=None` with them so that all peptides inform the estimate.
+Every peptide of a group is used by default; leave `top_n` unset with a matrix rollup so that all peptides inform the estimate. `n_jobs` spreads the groups over worker processes without changing the result; a `.py` script that sets it needs its code under `if __name__ == "__main__":` on macOS and Windows.
 
 ```python
-# Infer protein group from mdata (containing peptide modality)
 mdata = mm.pp.infer_protein(mdata)
-
-# Summarize peptides to protein group
 mdata = mm.pp.to_protein(
     mdata,
-    agg_method="median",            # "median" (default), "mean", "sum", "median_polish", "directlfq"
-    top_n=None,                     # default; e.g., 3 to keep the top three peptides
-    rank_method="median_intensity",  # default
-    layer=None,                     # default; read from .X, or name a layer to summarize instead
-    calculate_q=True,               # default; set False to skip protein-level PEP/q-value
+    agg_method=None,                 # default: chosen from the data
+    top_n=None,                      # default
+    calculate_q=True,                # default
+    n_jobs=1,                        # default
     )
 ```
 
@@ -235,7 +198,7 @@ its sites, so a site pools singly and multiply modified forms — the interpreta
 Spectronaut's site tables make, and the previous default. The combination convention is that of
 Spectrum Mill's phosphosite tables, TMT-Integrator's multi-site report, and MSstatsPTM.
 
-`agg_method` can be selected among the methods described in [Aggregation methods](#aggregation_methods); the matrix rollups `median_polish` and `directlfq` are available here as well (on log2-transformed data). With the default `median_polish`, a site's change between two samples comes from the peptidoforms quantified in both; a sample whose peptidoforms for that site were all quantified in that sample alone is left `NaN` rather than reported as unchanged.
+`agg_method` follows [the default](#the_default); a sample whose peptidoforms for a site were all quantified in that sample alone is left `NaN`.
 
 ```python
 mdata = mm.utils.attach_fasta(mdata, fasta_file="fasta/file/path.fasta")
@@ -244,7 +207,7 @@ mdata = mm.pp.to_ptm(
     mdata,
     modi_name="phospho",
     modification="[+79.9663]",
-    agg_method="median_polish", # default
+    agg_method=None,            # default: chosen from the data
     multisite="combination",    # default; "pool" gives a multiply modified peptide to each site
     top_n=None                  # default
     )
@@ -259,3 +222,7 @@ mdata = mm.pp.to_ptm(
 <a id="ref-ammar-2023"></a>
 
 > Ammar, C., Schessner, J. P., Willems, S., Michaelis, A. C., and Mann, M. Accurate label-free quantification by directLFQ to compare unlimited numbers of proteomes. *Molecular & Cellular Proteomics* 22(7), 100581 (2023). [https://doi.org/10.1016/j.mcpro.2023.100581](https://doi.org/10.1016/j.mcpro.2023.100581).
+
+<a id="ref-sticker-2020"></a>
+
+> Sticker, A., Goeminne, L., Martens, L., and Clement, L. Robust summarization and inference in proteome-wide label-free quantification. *Molecular & Cellular Proteomics* 19(7), 1209–1219 (2020). [https://doi.org/10.1074/mcp.RA119.001624](https://doi.org/10.1074/mcp.RA119.001624).

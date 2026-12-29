@@ -40,7 +40,7 @@ def _make_tmt_psm_mdata(n_psm: int = 4000, n_channels: int = 6, n_sets: int = 5,
             "peptide": peptides[pep_idx],
             "stripped_peptide": peptides[pep_idx],
             "proteins": [f"P{p % 500}" for p in pep_idx],
-            "PEP": rng.random(n_psm).astype(np.float32),
+            "pep": rng.random(n_psm).astype(np.float32),
             "purity": rng.random(n_psm).astype(np.float32),
         },
         index=[f"psm{i}" for i in range(n_psm)],
@@ -178,10 +178,10 @@ def test_summarisation_prep_purity_filter_keeps_sparse():
 
     mdata, fmap = _make_tmt_psm_mdata()
     adata = mm.pp.split_tmt(mdata, fmap).mod["psm"]
-    prep = SummarisationPrep(adata, col_to_groupby="peptide", has_decoy=False)
+    prep = SummarisationPrep(adata, col_to_groupby="peptide")
     prep.filter_dict = {"purity": ("gt", 0.7)}
 
-    _, quantification_df, _ = prep.prep()
+    _, quantification_df = prep.prep()
     assert isinstance(quantification_df, SparseQuant), "purity filter must keep the block-diagonal sparse"
 
 

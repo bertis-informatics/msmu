@@ -174,7 +174,7 @@ def test_real_diann_url_replay_and_script_after_h5mu_reload(monkeypatch, tmp_pat
 
     monkeypatch.setattr(_sources, "urlopen", download)
     with options(hashing=True):
-        original = mm.read_diann(url)
+        original = mm.read(url, software="diann")
         original = mm.pp.attach_sdrf(original, sdrf_url, validate=False)
         original = mm.pp.apply_sdrf_to_obs(original)
         original = mm.pp.log2_transform(original, modality="psm")
@@ -546,6 +546,117 @@ def test_filter_history_before_optional_name_still_replays(tmp_path):
     for event in history["events"]:
         if event["function"] == "add_filter":
             del event["parameters"]["name"]
+    assert compute_hash(replay(history, verify=True)) == compute_hash(original)
+    namespace = {}
+    exec(mm.pv.to_script(history, verify=True), namespace)
+    assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+def test_reader_history_before_extra_columns_still_replays(tmp_path):
+    """A history recorded by an engine-specific reader replays while the reader is deprecated, with its warning."""
+    identification = Path(__file__).resolve().parents[1] / "data" / "sage_lfq" / "sage" / "results.sage.tsv"
+    with options(hashing=True):
+        original = mm.read_sage(identification, label="label_free")
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "read_sage":
+            del event["parameters"]["extra_columns"]
+            event["parameters"]["drop_search_result"] = False
+    with pytest.warns(DeprecationWarning, match="read_sage is deprecated"):
+        replayed = replay(history, verify=True)
+    assert compute_hash(replayed) == compute_hash(original)
+    script = mm.pv.to_script(history, verify=True)
+    assert "drop_search_result" not in script
+    namespace = {}
+    exec(script, namespace)
+    assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+def test_read_history_replays(tmp_path):
+    identification = Path(__file__).resolve().parents[1] / "data" / "sage_lfq" / "sage" / "results.sage.tsv"
+    with options(hashing=True):
+        original = mm.read(identification, "sage")
+        original = mm.pp.to_peptide(original)
+    history = get_log(original)
+    assert history["events"][0]["function"] == "read"
+    assert compute_hash(replay(history, verify=True)) == compute_hash(original)
+    namespace = {}
+    exec(mm.pv.to_script(history, verify=True), namespace)
+    assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+@pytest.mark.parametrize(
+    ("recorded", "expected"),
+    [
+        ({"group_obs": None, "group_var": None, "batch_key": "batch", "fraction_key": None, "fraction": False},
+         {"group_obs": "batch", "group_var": None}),
+        ({"group_obs": None, "group_var": None, "batch_key": None, "fraction_key": "file", "fraction": False},
+         {"group_obs": None, "group_var": "file"}),
+        ({"group_obs": None, "group_var": None, "batch_key": None, "fraction_key": None, "fraction": True},
+         {"group_obs": None, "group_var": "filename"}),
+        ({"group_obs": "g", "group_var": "v", "batch_key": None, "fraction_key": None, "fraction": False},
+         {"group_obs": "g", "group_var": "v"}),
+    ],
+)
+def test_normalise_history_recorded_before_0_5_replays_with_the_current_names(recorded, expected):
+    from msmu._core._replay import _upgrade_removed_normalise_arguments
+
+    _upgrade_removed_normalise_arguments(recorded)
+
+    assert recorded == expected
+
+
+def test_batch_correction_recorded_with_category_replays_with_batch_key(tmp_path):
+    source = tmp_path / "source.h5mu"
+    obs = pd.DataFrame({"batch": ["b1", "b1", "b2", "b2"]}, index=["s1", "s2", "s3", "s4"])
+    mdata = md.MuData({"protein": ad.AnnData(
+        X=np.array([[1., 2.], [2., 3.], [5., 6.], [6., 8.]]),
+        obs=obs,
+        var=pd.DataFrame(index=["p1", "p2"]),
+    )})
+    mdata.obs["batch"] = obs["batch"]
+    mdata.write_h5mu(source)
+    with options(hashing=True):
+        original = mm.pv.log(mm.read_h5mu)(source)
+        original = mm.pp.correct_batch_effect(original, modality="protein", method="median_center", batch_key="batch")
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "correct_batch_effect":
+            event["parameters"]["category"] = event["parameters"].pop("batch_key")
+    assert compute_hash(replay(history, verify=True)) == compute_hash(original)
+    script = mm.pv.to_script(history, verify=True)
+    assert "batch_key='batch'" in script or 'batch_key="batch"' in script
+    namespace = {}
+    exec(script, namespace)
+    assert compute_hash(namespace["mdata"]) == compute_hash(original)
+
+
+def test_rollup_history_recorded_before_n_jobs_still_replays(tmp_path):
+    """Histories recorded up to 0.4 hold no `n_jobs`; the rollups then ran in the calling process."""
+    source = tmp_path / "peptides.h5mu"
+    peptide = ad.AnnData(
+        X=np.array([[20.0, 22.0, 30.0], [20.5, 22.4, 33.0]]),
+        obs=pd.DataFrame(index=["a", "b"]),
+        var=pd.DataFrame(
+            {
+                "stripped_peptide": ["AAK", "CCR", "DDK"],
+                "protein_group": ["P1", "P1", "P2"],
+                "peptide_type": ["unique"] * 3,
+                "decoy": [0, 0, 0],
+            },
+            index=["AAK", "CCR", "DDK"],
+        ),
+    )
+    peptide.uns["level"] = "peptide"
+    md.MuData({"peptide": peptide}).write_h5mu(source)
+    with options(hashing=True):
+        original = mm.pv.log(mm.read_h5mu)(source)
+        original = mm.pp.to_protein(original, agg_method="median", calculate_q=False)
+    history = get_log(original)
+    for event in history["events"]:
+        if event["function"] == "to_protein":
+            del event["parameters"]["n_jobs"]
+
     assert compute_hash(replay(history, verify=True)) == compute_hash(original)
     namespace = {}
     exec(mm.pv.to_script(history, verify=True), namespace)

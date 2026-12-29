@@ -9,7 +9,7 @@ Protein inference in `msmu` is performed through a series of incremental refinem
 1. **Construct initial peptide-protein graph**  
    A initial graph explaining peptide-protein relationships is constructed.
 2. **Merge indistinguishable proteins**<br>
-   Proteins associated with identical sets of peptides are merged into a single protein group. The protein group is named as a comma-separated list of members.
+   Proteins associated with identical sets of peptides are merged into a single protein group. The protein group is named as a comma-separated list of members (`A,B`).
 3. **Collapse subsettable proteins**<br>
    If the peptide set of one protein group is a strict subset of another, protein with smaller peptide set is reassigned to the protein group that has larger peptide set.
 4. **Resolve subsumable proteins**<br>
@@ -21,21 +21,36 @@ Protein inference in `msmu` is performed through a series of incremental refinem
 
 A `MuData` that has:
 
-- A `peptide` modality containing `.var["stripped_peptide"]` and `.var["proteins"]` (semicolon-separated accessions per peptide). If decoys exist, they are pulled from `mdata["peptide"].uns["decoy"]`.
+- A `peptide` modality containing `.var["stripped_peptide"]` and `.var["proteins"]` (semicolon-separated accessions per peptide), as [`to_peptide`](../reference/pp/to_peptide.md) writes it. Decoy peptides (`.var["decoy"] == 1`) are inferred separately.
 
 ## Run protein inference
 
-Only the `MuData` is required; the reader's own column names are the defaults.
+Only the `MuData` is required.
 
 ```python
 mdata = mm.pp.infer_protein(mdata)
 ```
 
-Optional arguments:
+## Use the engine's own protein groups
 
-- `modality` (default `"peptide"`) — modality holding the peptide-level data.
-- `protein_colname` (default `"proteins"`) — `.var` column with the semicolon-delimited accessions.
-- `peptide_colname` (default `"stripped_peptide"`) — `.var` column with the peptide sequence.
+When the search engine reported protein groups and the reader carried them as
+`.var["engine_protein_group"]` (DIA-NN `Protein.Group`, MaxQuant `Leading razor protein`, FragPipe
+`Protein`; see [Data](data.md)), `method="engine"` takes them instead of inferring:
+
+```python
+mdata = mm.pp.infer_protein(mdata, method="engine")
+```
+
+Use it when the report has no decoys: msmu cannot calculate protein q-values then, so the groups
+the engine scored are used as they are, filtered on the engine's protein-group q-value (see
+[DIA-NN reports](filter.md#dia-nn_reports)). With decoys, keep the default parsimony. The engine's
+group is written as parsimony writes one (DIA-NN's `P1;P2` becomes `P1,P2`).
+
+## Which peptides are unique
+
+A peptide is `shared` when a smaller protein group explains it as well (another group's members are
+a strict subset of its group's), `unique` otherwise, whichever method made the groups: DIA-NN's
+`P1;P2` beside `P1` is shared.
 
 !!! note "PTM workflows infer proteins on the global dataset only"
 
@@ -51,14 +66,16 @@ Optional arguments:
 
 A `MuData` with:
 
-- `mdata["peptide"].var["protein_group"]`: Newly inferred protein group
-- `mdata["peptide"].var["peptide_type"]`: Peptide type (`unique` or `shared`).
-- Decoys receive the same annotations under `mdata["peptide"].uns["decoy"]`.
+- `mdata["peptide"].var["protein_group"]`: the protein group. `,` joins the members of one group
+  (`A,B`) and `;` separates the groups a shared peptide belongs to (`A,B;C`).
+- `mdata["peptide"].var["peptide_type"]`: `unique` or `shared`.
+- Decoy peptides get both from their own inference.
 
-Output `MuData` also contains mapping information inside `.uns`
+Output `MuData` also contains the target mapping inside `.uns`
 
 - `mdata.uns["peptide_map"]`: peptide → protein group mapping.
-- `mdata.uns["protein_map"]`: per-protein mapping with flags for `indistinguishable/subset/subsumable` status.
+- `mdata.uns["protein_map"]`: accession → protein group, under parsimony with flags for the
+  `indistinguishable/subset/subsumable` status.
 
 <a id="citation"></a>
 

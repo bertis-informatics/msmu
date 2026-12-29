@@ -115,7 +115,7 @@ def test_aggregator_ignores_stale_feature_categories():
             "peptide": pd.Categorical(["pep1", "pep2"], categories=["pep1", "pep2", "pep_filtered_out"]),
             "proteins": ["P1", "P2"],
             "stripped_peptide": ["pep1", "pep2"],
-            "PEP": [0.01, 0.02],
+            "pep": [0.01, 0.02],
         }
     )
     quantification_df = pd.DataFrame([[1.0, 2.0], [3.0, 4.0]], columns=["s1", "s2"])
@@ -123,7 +123,6 @@ def test_aggregator_ignores_stale_feature_categories():
     aggregator = Aggregator.peptide(
         identification_df,
         quantification_df,
-        None,
         "sum",
         "best_pep",
         "proteins",

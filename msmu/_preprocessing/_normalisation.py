@@ -9,8 +9,8 @@ from sklearn.linear_model import Ridge
 from dataclasses import dataclass
 from typing import Callable, Literal, get_args
 
-from .._utils._mudata import get_anndata_mod, get_mudata_mod_as_mutable
-from .._utils._anndata import _require_columns
+from .._utils._mudata import copy_mudata, get_anndata_mod
+from .._utils._anndata import _get_target_feature_mask, _require_columns
 from .._utils._pandas import split_delimited_strings
 from .._core._blockdiag import to_dense_df
 from ..logging_utils import get_logger
@@ -53,7 +53,7 @@ DEFAULT_RIDGE_ALPHA: float = 1.0
 
 def _resolve_site_denominator(
     accessions: list[str],
-    accession_to_group: dict[str, str],
+    accession_to_groups: dict[str, set[str]],
     quantified_groups: set[str],
     global_fasta_accessions: set[str] | None,
 ) -> tuple[str | None, str]:
@@ -62,9 +62,13 @@ def _resolve_site_denominator(
     Works from the site's accessions rather than any protein-group string, because groups are a
     per-dataset judgment while accessions are shared. A site is adjustable exactly when its
     accessions land on one quantified global group -- including the common case where several
-    accessions are indistinguishable in the global data and therefore *are* one group.
+    accessions are indistinguishable in the global data and therefore *are* one group. The global
+    ``protein_map`` lists an accession with the protein groups it belongs to only, so a row that
+    ``to_protein`` kept for shared peptides is never a denominator.
     """
-    mapped_groups = {accession_to_group[accession] for accession in accessions if accession in accession_to_group}
+    mapped_groups = set().union(
+        *(accession_to_groups[accession] for accession in accessions if accession in accession_to_groups)
+    )
     quantified = sorted(group for group in mapped_groups if group in quantified_groups)
 
     if len(quantified) == 1:
@@ -469,8 +473,9 @@ class PTMProteinAdjuster:
                 "It is written by to_ptm and holds the accessions each site was localised on."
             )
 
-        accession_to_group = self._read_accession_to_group()
-        quantified_groups = set(global_adata.var_names)
+        accession_to_groups = self._read_accession_to_groups()
+        # A decoy protein is never a denominator.
+        quantified_groups = set(global_adata.var_names[_get_target_feature_mask(global_adata.var)])
         global_fasta_accessions = self._read_global_fasta_accessions()
 
         site_accessions = split_delimited_strings(ptm_adata.var[self.accession_column].astype(str), ";")
@@ -481,7 +486,7 @@ class PTMProteinAdjuster:
             accession_list = [] if not isinstance(accessions, list) else [a for a in accessions if a]
             group, status = _resolve_site_denominator(
                 accessions=accession_list,
-                accession_to_group=accession_to_group,
+                accession_to_groups=accession_to_groups,
                 quantified_groups=quantified_groups,
                 global_fasta_accessions=global_fasta_accessions,
             )
@@ -496,8 +501,13 @@ class PTMProteinAdjuster:
 
         return resolution
 
-    def _read_accession_to_group(self) -> dict[str, str]:
-        """Read the global dataset's accession -> protein group translation table."""
+    def _read_accession_to_groups(self) -> dict[str, set[str]]:
+        """Read the global dataset's accession -> protein groups translation table.
+
+        Parsimony places an accession in one group. An engine's groups can overlap without one
+        containing the other (DIA-NN ``P1;P2`` and ``P2;P3`` with no ``P2`` of its own), so an
+        accession can belong to several, and a site on it then touches every one.
+        """
         if "protein_map" not in self.global_mdata.uns:
             raise ValueError(
                 "Global MuData is missing uns['protein_map']; run infer_protein on the global "
@@ -511,7 +521,13 @@ class PTMProteinAdjuster:
             context="global uns['protein_map']",
         )
 
-        return dict(zip(protein_map["initial_protein"].astype(str), protein_map["protein_group"].astype(str)))
+        accession_to_groups: dict[str, set[str]] = {}
+        for accession, group in zip(
+            protein_map["initial_protein"].astype(str), protein_map["protein_group"].astype(str)
+        ):
+            accession_to_groups.setdefault(accession, set()).add(group)
+
+        return accession_to_groups
 
     def _read_global_fasta_accessions(self) -> set[str] | None:
         """Accessions present in the global dataset's FASTA, when one is attached.
@@ -677,8 +693,9 @@ class PTMProteinAdjuster:
         its raw abundance, so residuals and raw abundances never share a matrix; ``adjustment_status``
         records why for each one.
         """
-        adj_ptm_mdata: md.MuData = self.ptm_mdata.copy()
-        adj_ptm_adata = get_anndata_mod(adj_ptm_mdata, self.ptm_mod).copy()
+        # No site is dropped or renamed, so the copied modality is adjusted in place.
+        adj_ptm_mdata: md.MuData = copy_mudata(self.ptm_mdata)
+        adj_ptm_adata = get_anndata_mod(adj_ptm_mdata, self.ptm_mod)
 
         adjusted_matrix = pd.DataFrame(
             np.nan,
@@ -713,9 +730,6 @@ class PTMProteinAdjuster:
         adj_ptm_adata.var["denominator_group"] = self.resolution["denominator_group"].reindex(adj_ptm_adata.var_names)
         adj_ptm_adata.var["adjustment_status"] = final_status
         adj_ptm_adata.var["is_protein_adjusted"] = produced_values
-
-        get_mudata_mod_as_mutable(adj_ptm_mdata)[self.ptm_mod] = adj_ptm_adata.copy()
-        adj_ptm_mdata.update()
 
         logger.info(
             "Protein-adjusted %s written to %s; %d of %d sites are NaN because they could not be adjusted.",

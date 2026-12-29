@@ -59,6 +59,7 @@ def _build_embedding_plot(
 def plot_pca(
     mdata: md.MuData,
     modality: str = "protein",
+    *,
     groupby: str | None = None,
     colorby: str | None = None,
     template: str = DEFAULT_TEMPLATE,
@@ -138,6 +139,7 @@ def plot_pca(
 def plot_umap(
     mdata: md.MuData,
     modality: str = "protein",
+    *,
     groupby: str | None = None,
     colorby: str | None = None,
     template: str = DEFAULT_TEMPLATE,

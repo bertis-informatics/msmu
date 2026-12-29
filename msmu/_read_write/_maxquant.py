@@ -1,3 +1,5 @@
+import re
+from collections.abc import Sequence
 from pathlib import Path
 import pandas as pd
 import polars as pl
@@ -9,6 +11,9 @@ from ._base_reader import (
 )
 from .._utils.fasta import parse_uniprot_accession_group
 from . import label_info
+
+# MaxQuant's reporter columns, numbered from 1 since 1.6.3.3 and from 0 before.
+REPORTER_COLUMN_PATTERN = re.compile(r"^Reporter intensity corrected (\d+)$")
 
 
 class MaxQuantDataFrameConverter(SearchResultDataFrameConverter):
@@ -38,9 +43,9 @@ class MaxQuantReader(SearchResultReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
+        extra_columns: Sequence[str] = (),
     ) -> None:
-        super().__init__(_drop_search_result=drop_search_result)
+        super().__init__(extra_columns=extra_columns)
         self.search_settings: SearchResultSettings = SearchResultSettings(
             search_engine="maxquant",
             quantification="maxquant",
@@ -53,15 +58,16 @@ class MaxQuantReader(SearchResultReader):
             quantification_df=None,
             quantification_level="psm",
             ident_quant_merged=True,
-            has_decoy=True,
         )
 
         self.used_feature_cols.extend(
             [
+                "engine_protein_group",
                 "rt",
                 "missed_cleavages",
                 "contaminant",
-                "PEP",
+                "pep",
+                "score",
             ]
         )
 
@@ -74,6 +80,7 @@ class MaxQuantReader(SearchResultReader):
             "Raw file": "filename",
             "MS/MS Scan Number": "scan_num",
             "Retention time": "rt",
+            "Score": "score",
         }
 
     def _make_needed_columns_for_identification(self, identification_df: pd.DataFrame) -> pd.DataFrame:
@@ -87,20 +94,27 @@ class MaxQuantReader(SearchResultReader):
         False for a null), hence ``fill_null(False)``. Decoy rows take ``Leading proteins`` instead
         of ``Proteins`` (a conditional assignment).
 
-        The contaminant flag stays MaxQuant's own ``Potential contaminant`` column -- an explicit
-        engine annotation outranks re-deriving one from the accession string -- so the parser is
-        used here only to bring accessions onto the canonical form the other readers emit.
+        The contaminant flag is MaxQuant's own ``Potential contaminant`` mark or a contaminant
+        accession in the group, the rule every reader applies.
         """
         is_decoy = (pl.col("Reverse") == "+").fill_null(False)
         # Accessions are parsed off the resolved column (decoy rows take a different source), so
         # the dedup that every other reader does over distinct groups needs it materialised first.
         proteins_expr = pl.when(is_decoy).then(pl.col("Leading proteins")).otherwise(pl.col("Proteins"))
         uniq = identification_df.select(proteins_expr.alias("proteins")).to_series().unique().to_list()
-        accession_map = {group: parse_uniprot_accession_group(group)[0] for group in uniq if group is not None}
+        parsed_by_group = {group: parse_uniprot_accession_group(group) for group in uniq if group is not None}
+        accession_map = {group: accession for group, (accession, _) in parsed_by_group.items()}
+        contaminant_map = {group: int(is_contaminant) for group, (_, is_contaminant) in parsed_by_group.items()}
+        marked_contaminant = (pl.col("Potential contaminant") == "+").fill_null(False)
+        accession_contaminant = proteins_expr.replace_strict(contaminant_map, default=0).cast(pl.Boolean).fill_null(False)
+        # MaxQuant's razor assignment, the protein its quantification credits, parsed like the accessions.
+        unique_razor = identification_df.select("Leading razor protein").to_series().unique().to_list()
+        razor_accession_map = {group: parse_uniprot_accession_group(group)[0] for group in unique_razor if group is not None}
         return identification_df.select(
             is_decoy.cast(pl.Int64).alias("decoy"),
-            (pl.col("Potential contaminant") == "+").fill_null(False).cast(pl.Int64).alias("contaminant"),
+            (marked_contaminant | accession_contaminant).cast(pl.Int64).alias("contaminant"),
             proteins_expr.replace_strict(accession_map, default=None).alias("proteins"),
+            pl.col("Leading razor protein").replace_strict(razor_accession_map, default=None).alias("engine_protein_group"),
             pl.col("Sequence"),  # -> stripped_peptide
             pl.col("Modified sequence"),  # -> peptide
             pl.col("Length"),  # -> peptide_length
@@ -109,7 +123,8 @@ class MaxQuantReader(SearchResultReader):
             pl.col("Raw file"),  # -> filename
             pl.col("MS/MS Scan Number"),  # -> scan_num
             pl.col("Retention time"),  # -> rt
-            pl.col("PEP"),
+            pl.col("PEP").alias("pep"),
+            pl.col("Score"),  # -> score
         ).to_pandas()
 
 
@@ -118,9 +133,9 @@ class MaxTmtReader(MaxQuantReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
+        extra_columns: Sequence[str] = (),
     ) -> None:
-        super().__init__(identification_file, identification_df, drop_search_result=drop_search_result)
+        super().__init__(identification_file, identification_df, extra_columns=extra_columns)
         self.search_settings.label = "tmt"
         self.search_settings.acquisition = "dda"
 
@@ -146,13 +161,17 @@ class MaxTmtReader(MaxQuantReader):
         return quant
 
     def _make_rename_dict_for_obs(self, quantification_df: pd.DataFrame) -> dict:
-        plex = len(quantification_df.columns)
+        """Name the reporter columns in the order of their numeric suffix: the first is the first
+        channel of the plex whether MaxQuant numbered them from 1 (since 1.6.3.3) or from 0, as the
+        rule document reads them. A column outside the pattern keeps its name."""
+        reporter_columns = sorted(
+            (column for column in quantification_df.columns if REPORTER_COLUMN_PATTERN.match(column)),
+            key=lambda column: int(REPORTER_COLUMN_PATTERN.match(column).group(1)),
+        )
+        plex = len(reporter_columns)
         tmt_labels = [label_info.to_sdrf_channel_label(reporter) for reporter in getattr(label_info, f"Tmt{plex}").label]
-        mq_labels = [f"Reporter intensity corrected {x}" for x in range(1, plex + 1)]
 
-        channel_dict = {mq_col: tmt for mq_col, tmt in zip(mq_labels, tmt_labels)}
-
-        return channel_dict
+        return dict(zip(reporter_columns, tmt_labels))
 
 
 class MaxLfqReader(MaxQuantReader):
@@ -161,12 +180,12 @@ class MaxLfqReader(MaxQuantReader):
         identification_file: str | Path,
         identification_df: pd.DataFrame,
         _quantification: bool = True,
-        drop_search_result: bool = False,
+        extra_columns: Sequence[str] = (),
     ) -> None:
         super().__init__(
             identification_file=identification_file,
             identification_df=identification_df,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.label = "label_free"
         self.search_settings.quantification_level = "peptide" if _quantification else None
@@ -200,12 +219,12 @@ class MaxDiaReader(MaxQuantReader):
         self,
         identification_file: str | Path,
         identification_df: pd.DataFrame,
-        drop_search_result: bool = False,
+        extra_columns: Sequence[str] = (),
     ):
         super().__init__(
             identification_file,
             identification_df,
-            drop_search_result=drop_search_result,
+            extra_columns=extra_columns,
         )
         self.search_settings.label = "label_free"
         self.search_settings.acquisition = "dia"
