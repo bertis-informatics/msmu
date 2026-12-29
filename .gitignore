@@ -160,3 +160,5 @@ uv.lock
 scratch/
 # Tutorial-generated analysis and figure exports
 msmu_quick_start_output/
+# FASTA the PTM tutorial downloads when it runs as a test
+/tests/human_fasta.fasta
